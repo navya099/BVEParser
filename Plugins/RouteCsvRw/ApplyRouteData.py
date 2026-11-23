@@ -274,7 +274,10 @@ class Parser8:
                     self.CurrentRoute.Tracks[railKey].Elements[n].IsDriveable = data.Blocks[i].Rails[railKey].IsDriveable
 
                     # extract key
-                    rail_info.append((starting_distance, railKey, pos.x, pos.z, pos.y))
+                    # visible: 이 블록에서 레일이 그려지는지(RailStarted). RailEnd 이후에도 레일 항목과
+                    # 마지막 오프셋이 다음 블록으로 복사되므로 좌표만으로는 표시 여부를 알 수 없다.
+                    visible = 1 if data.Blocks[i].Rails[railKey].RailStarted else 0
+                    rail_info.append((starting_distance, railKey, pos.x, pos.z, pos.y, visible))
                 if not preview_only:
                     # free objects
                     if railKey in data.Blocks[i].RailFreeObj:
@@ -310,7 +313,7 @@ class Parser8:
         # Write x and z values to a TXT file
 
         rail_info.sort(key=lambda r: r[0])
-        rail_info = [f"{s},{rk},{x},{z},{y}" for s, rk, x, z, y in rail_info]
+        rail_info = [f"{s},{rk},{x},{z},{y},{v}" for s, rk, x, z, y, v in rail_info]
         Util.write_all_lines(r"c:\temp\rail_info.txt", rail_info)
         Util.write_all_lines(r"c:\temp\curve_info.txt", curve_info)
         Util.write_all_lines(r"c:\temp\pitch_info.txt", pitch_info)

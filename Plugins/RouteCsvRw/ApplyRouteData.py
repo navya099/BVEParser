@@ -277,7 +277,15 @@ class Parser8:
                     # visible: 이 블록에서 레일이 그려지는지(RailStarted). RailEnd 이후에도 레일 항목과
                     # 마지막 오프셋이 다음 블록으로 복사되므로 좌표만으로는 표시 여부를 알 수 없다.
                     visible = 1 if data.Blocks[i].Rails[railKey].RailStarted else 0
-                    rail_info.append((starting_distance, railKey, pos.x, pos.z, pos.y, visible))
+                    # 좌표: 그려지는 블록은 RailStart(이 블록 구간의 시작점). 그려지지 않는 블록은 RailEnd —
+                    # .RailEnd 블록에서 RailEnd 가 직전 구간의 끝점(.RailEnd x;y)이고 RailStart 에는 이전 값이 남아 있다.
+                    # (이전: 항상 RailStart 라서 .RailEnd 로 위치를 바꾸며 끝나는 레일(건넘선 등)의 끝점이 틀렸음)
+                    out = pos
+                    if railKey > 0 and not visible:
+                        ex = data.Blocks[i].Rails[railKey].RailEnd.x
+                        ey = data.Blocks[i].Rails[railKey].RailEnd.y
+                        out = position + Vector3(direction.y * ex, ey, -direction.x * ex)
+                    rail_info.append((starting_distance, railKey, out.x, out.z, out.y, visible))
                 if not preview_only:
                     # free objects
                     if railKey in data.Blocks[i].RailFreeObj:

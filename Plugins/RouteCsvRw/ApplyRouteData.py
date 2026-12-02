@@ -13,6 +13,48 @@ from tqdm import tqdm
 
 from uitl import Util
 
+# 오브젝트 파일에 면(face)을 만드는 명령이 하나도 없으면 빈 오브젝트 (null.csv 등)
+_GEOMETRY_COMMANDS = {
+    '.csv': ('addface', 'addface2', 'cube', 'cylinder'),
+    '.b3d': ('face', 'face2', 'cube', 'cylinder'),
+}
+_empty_object_cache = {}
+
+
+def is_empty_object(path):
+    """레일 오브젝트가 아무것도 그리지 않는지 (파일 이름이 null 이거나 csv/b3d 에 면 명령이 없음).
+    읽지 못하거나 그 밖의 형식(.x, .obj ...)은 그린다고 본다."""
+    if path in _empty_object_cache:
+        return _empty_object_cache[path]
+    import os
+    import re
+    stem, ext = os.path.splitext(os.path.basename(path.replace('\\', '/')))
+    empty = stem.lower() == 'null'
+    commands = _GEOMETRY_COMMANDS.get(ext.lower())
+    if not empty and commands is not None:
+        try:
+            with open(path, 'rb') as f:
+                text = f.read().decode('utf-8', errors='ignore').lower()
+            empty = not any(re.match(r'\s*(' + '|'.join(commands) + r')\b', line) for line in text.splitlines())
+        except OSError:
+            empty = False
+    _empty_object_cache[path] = empty
+    return empty
+
+
+def rail_drawn(data, block, rail_key):
+    """이 블록에서 레일 오브젝트가 무언가를 그리는지 (RailType 이 빈 오브젝트면 0). 모르면 1"""
+    types = block.RailType
+    if rail_key >= len(types):
+        return 1
+    objs = data.Structure.RailObjects.get(types[rail_key]) if data.Structure.RailObjects else None
+    if not objs:
+        return 1
+    path = objs[0] if isinstance(objs, (list, tuple)) else getattr(objs, 'path', None)
+    if not isinstance(path, str):
+        return 1
+    return 0 if is_empty_object(path) else 1
+
 
 class Parser8:
     def __init__(self):
@@ -285,7 +327,12 @@ class Parser8:
                         ex = data.Blocks[i].Rails[railKey].RailEnd.x
                         ey = data.Blocks[i].Rails[railKey].RailEnd.y
                         out = position + Vector3(direction.y * ex, ey, -direction.x * ex)
-                    rail_info.append((starting_distance, railKey, out.x, out.z, out.y, visible))
+                    rail_info.append((starting_distance, railKey, out.x, out.z, out.y, visible,
+                                      rail_drawn(data, data.Blocks[i], railKey)))
+                if railKey == 0:
+                    # 본선(레일 0)도 기록: 본선이 빈 레일(null)인 구간 = 보이지 않는 기준선 (DeCATSBVE 가 선로에서 뺌)
+                    rail_info.append((starting_distance, 0, position.x, position.z, position.y, 1,
+                                      rail_drawn(data, data.Blocks[i], 0)))
                 if not preview_only:
                     # free objects
                     if railKey in data.Blocks[i].RailFreeObj:
@@ -320,8 +367,9 @@ class Parser8:
 
         # Write x and z values to a TXT file
 
-        rail_info.sort(key=lambda r: r[0])
-        rail_info = [f"{s},{rk},{x},{z},{y},{v}" for s, rk, x, z, y, v in rail_info]
+        # 열: 측점, 레일, x, y(평면), z(높이), visible(RailStarted), drawn(레일 오브젝트가 무언가를 그림 — null 이면 0)
+        rail_info.sort(key=lambda r: (r[0], r[1]))
+        rail_info = [f"{s},{rk},{x},{z},{y},{v},{d}" for s, rk, x, z, y, v, d in rail_info]
         Util.write_all_lines(r"c:\temp\rail_info.txt", rail_info)
         Util.write_all_lines(r"c:\temp\curve_info.txt", curve_info)
         Util.write_all_lines(r"c:\temp\pitch_info.txt", pitch_info)

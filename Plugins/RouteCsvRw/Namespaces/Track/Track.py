@@ -893,7 +893,33 @@ class Parser7:
             case TrackCommand.Buffer:
                 pass
             case TrackCommand.Form:
-                pass
+                # 승강장: .Form RailIndex1; RailIndex2(또는 L/R); RoofStructureIndex; FormStructureIndex
+                # (레일1·레일2 사이, L/R 이면 레일1 왼쪽·오른쪽). 블록마다 기록 → rail 의 form_info.txt
+                if not preview_only:
+                    idx1, idx2, roof, form = 0, 0, 0, 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, idx1 = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(f'RailIndex1 is invalid in Track.Form at line '
+                                         f"{expression.Line} ,column {expression.Column} in file {expression.File}")
+                            idx1 = 0
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        a = arguments[1].strip()
+                        if a.lower() in ('l', 'r'):
+                            idx2 = a.upper()
+                        else:
+                            success, idx2 = NumberFormats.try_parse_int_vb6(a)
+                            if not success:
+                                logger.error(f'RailIndex2 is invalid in Track.Form at line '
+                                             f"{expression.Line} ,column {expression.Column} in file {expression.File}")
+                                idx2 = 0
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, roof = NumberFormats.try_parse_int_vb6(arguments[2])
+                        roof = roof if success else 0
+                    if len(arguments) >= 4 and len(arguments[3]) > 0:
+                        success, form = NumberFormats.try_parse_int_vb6(arguments[3])
+                        form = form if success else 0
+                    data.Blocks[block_index].Forms.append((idx1, idx2, roof, form))
             case TrackCommand.Pole:
                 if not preview_only:
                     idx = 0

@@ -120,6 +120,7 @@ class Parser8:
         # initial list
         # list to store x and z values
         rail_info = []
+        form_info = []      # 승강장 (.Form): 측점, 레일1, 레일2(또는 L/R), 지붕, 승강장 구조 인덱스
         stacoordinates = []
         freeobjcoordinates = []
         bvedatas = []
@@ -214,6 +215,8 @@ class Parser8:
             #선형데이터 수집 후 저장
             bvedata = f'{starting_distance},{position.x},{position.z},{position.y},{extract_bearing},{extract_radius},{extract_cant},{extrac_pitch},{extrac_height}'
             bvedatas.append(bvedata)
+            for r1, r2, roof, form in getattr(data.Blocks[i], 'Forms', None) or []:
+                form_info.append(f"{starting_distance},{r1},{r2},{roof},{form}")
             # rail-aligned objects
 
             for railInBlock in range(len(data.Blocks[i].Rails)):
@@ -371,6 +374,7 @@ class Parser8:
         rail_info.sort(key=lambda r: (r[0], r[1]))
         rail_info = [f"{s},{rk},{x},{z},{y},{v},{d}" for s, rk, x, z, y, v, d in rail_info]
         Util.write_all_lines(r"c:\temp\rail_info.txt", rail_info)
+        Util.write_all_lines(r"c:\temp\form_info.txt", form_info)
         Util.write_all_lines(r"c:\temp\curve_info.txt", curve_info)
         Util.write_all_lines(r"c:\temp\pitch_info.txt", pitch_info)
         Util.write_all_lines(r"c:\temp\bve_coordinates.txt", coordinates)

@@ -150,6 +150,7 @@ class Parser1:
 
     def preprocess_chr_rnd_sub(self, file_name, encoding, expressions):
         subs = []
+        source_encodings = {os.path.abspath(file_name): encoding}
         open_ifs = 0
         i = 0
         while i < len(expressions):
@@ -297,7 +298,7 @@ class Parser1:
                                         offset = 0.0
 
                                     try:
-                                        files.append(os.path.join(os.path.dirname(file_name), file))
+                                        files.append(os.path.join(os.path.dirname(expressions[i].File), file))
                                     except Exception as ex:
                                         continue_with_next_expression = True
                                         logger.error(f"The filename {file} contains invalid characters in {t} {epilog}")
@@ -344,15 +345,13 @@ class Parser1:
 
                                     # Get the text encoding of our $Include file
 
-                                    include_encoding = TextEncoding.get_system_encoding_from_file(files[chosen_index])
+                                    parent_encoding = source_encodings.get(os.path.abspath(expressions[i].File), encoding)
+                                    lines, include_encoding = TextEncoding.read_lines(
+                                        files[chosen_index], default_encoding=parent_encoding)
+                                    source_encodings[os.path.abspath(files[chosen_index])] = include_encoding
                                     if include_encoding != encoding:
-                                        # If the encodings do not match, add a warning
-                                        # This is not critical, but it's a bad idea to mix and match character
-                                        # encodings within a routefile, as the auto-detection may sometimes be wrong
-                                        logger.warning(f"The text encoding of the $Include file "
-                                              f"{str(files[chosen_index])} does not match that of the base routefile.")
-                                    with open(files[chosen_index], 'r', encoding=include_encoding, errors='ignore') as f:
-                                        lines = f.readlines()
+                                        logger.warning("The text encoding of the $Include file %s (%s) differs from the base routefile (%s).",
+                                                       files[chosen_index], include_encoding, encoding)
                                     expr = self.preprocess_split_into_expressions(
                                         files[chosen_index], lines, False,
                                         offsets[chosen_index] + expressions[i].TrackPositionOffset)

@@ -95,3 +95,9 @@
 ## R6-A — R6-1 / R6-2
 - Fixed stale rail-object cache across extractions; horizontal LandXML lengths, bearings and arc geometry corrected. UTC header metadata added.
 - 54 tests passed; 78 unchanged outputs and 6 validated intentional XML changes across six R5 comparisons. See EXPORTER_REFACTOR_R6_A.md. R6 final release remains pending.
+
+## 2026-12-10 — Exporter refactor R6-B (user validation pending)
+- R6-A user validation completed; approved baseline preserved.
+- Shared BOM/legacy codec detection, strict root/include decoding, nested include paths, GUI/CUI codec override, RW Station defaults, UTF-16 object detection.
+- 54 prior + 11 new tests passed across separate runs; 84/84 R6-A output comparisons matched.
+- Ambiguous legacy encodings, Windows real-route and large-route performance testing remain open.

@@ -1,3 +1,4 @@
+from OpenBveApi.System.TextEncoding import TextEncoding
 import math
 from typing import List
 
@@ -133,8 +134,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
 
     def parse_route_for_data(self, file_name: str, encoding: str, data: RouteData,
                              preview_only: bool) -> RouteData:
-        with open(file_name, 'r', encoding=encoding, errors='ignore') as f:
-            lines: List[str] = f.readlines()
+        lines, encoding = TextEncoding.read_lines(file_name, encoding)
 
         expressions = self.preprocess_split_into_expressions(file_name, lines, True)
         expressions = self.preprocess_chr_rnd_sub(file_name, encoding, expressions)

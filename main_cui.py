@@ -20,6 +20,7 @@ def main(argv=None):
     parser.add_argument("-o", "--output", help="데이터 저장 폴더")
     parser.add_argument("--load-only", action="store_true", help="추출 없이 파싱만 실행")
     parser.add_argument("--dxf-detail", action="store_true", help="상세 평면 및 종단 DXF 추가 출력")
+    parser.add_argument("--encoding", help="루트 인코딩 직접 지정 (예: cp949, cp932, utf-8)")
     args = parser.parse_args(argv)
     if args.load_only and (args.output is not None or args.dxf_detail):
         parser.error("--load-only와 출력 옵션은 함께 사용할 수 없습니다.")
@@ -29,7 +30,7 @@ def main(argv=None):
         if not path:
             print("파일 선택 취소")
             return 2
-        loader = RouteLoader(path)
+        loader = RouteLoader(path, encoding=args.encoding) if args.encoding else RouteLoader(path)
         success, error = loader.load(progress_callback=console_progress)
         print()
         if not success:

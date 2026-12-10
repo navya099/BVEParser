@@ -80,10 +80,10 @@ def is_empty_object(path, *, cache=None):
     commands = _GEOMETRY_COMMANDS.get(ext.lower())
     if not empty and commands is not None:
         try:
-            with open(path, 'rb') as f:
-                text = f.read().decode('utf-8', errors='ignore').lower()
-            empty = not any(re.match(r'\s*(' + '|'.join(commands) + r')\b', line) for line in text.splitlines())
-        except OSError:
+            from OpenBveApi.System.TextEncoding import TextEncoding
+            lines, _ = TextEncoding.read_lines(path)
+            empty = not any(re.match(r'\s*(' + '|'.join(commands) + r')\b', line.lower()) for line in lines)
+        except (OSError, UnicodeError, LookupError):
             empty = False
     if cache is not None:
         cache[path] = empty

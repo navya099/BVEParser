@@ -19,8 +19,9 @@ def askdirectory(parent=None):
 
 
 class Loading:
-    def __init__(self, progress_bar, status_label, button_to_disable, *, dxf_detail=False):
+    def __init__(self, progress_bar, status_label, button_to_disable, *, dxf_detail=False, encoding=None):
         self.dxf_detail = dxf_detail
+        self.encoding = encoding
         self.progress = progress_bar
         self.status = status_label
         self.button = button_to_disable
@@ -55,7 +56,7 @@ class Loading:
         loader = None
         outcome = ("error", "알 수 없는 오류")
         try:
-            loader = RouteLoader(path)
+            loader = RouteLoader(path, encoding=self.encoding) if self.encoding else RouteLoader(path)
             success, error = loader.load(lambda p: self._events.put(("progress", p)))
             if not success:
                 outcome = ("error", f"루트 로딩 실패: {error}")

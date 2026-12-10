@@ -1624,6 +1624,8 @@ class Parser7:
                 if len(arguments) >= 1 and len(arguments[0]) > 0:
                     self.CurrentRoute.Stations[self.CurrentStation].Name = arguments[0]
 
+                arr = -1.0
+                dep = -1.0
                 if len(arguments) >= 2 and arguments[1].strip():
                     arg = arguments[1].strip()
 
@@ -1699,9 +1701,9 @@ class Parser7:
                         stop = 0
                 device = 0
                 if len(arguments) >= 5 and len(arguments[4]) > 0:
-                    if arguments[6].lower() == 'ats':
+                    if arguments[4].lower() == 'ats':
                         device = 0
-                    elif arguments[6].lower() == 'atc':
+                    elif arguments[4].lower() == 'atc':
                         device = 1
                     else:
                         success, device = NumberFormats.try_parse_int_vb6(arguments[4])

@@ -8,11 +8,18 @@ class Program(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BVE Parser for Python")
-        self.geometry("500x240")
+        self.geometry("500x275")
         self.loading = None
         self.dxf_detail = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(self, text="상세 평면 및 종단 DXF 추가 출력 (R5)",
                         variable=self.dxf_detail).pack(pady=5)
+        self.encoding = tk.StringVar(self, value="자동 감지")
+        encoding_row = ttk.Frame(self)
+        encoding_row.pack(pady=3)
+        ttk.Label(encoding_row, text="루트 인코딩:").pack(side="left")
+        ttk.Combobox(encoding_row, textvariable=self.encoding, state="readonly", width=18,
+                     values=("자동 감지", "utf-8", "cp949", "euc_kr", "cp932", "shift_jis",
+                             "utf-16", "utf-16-le", "utf-16-be", "utf-32", "cp1252", "euc_jp")).pack(side="left")
         self.new_task_button = tk.Button(self, text="파일 열기", command=self.file_open)
         self.new_task_button.pack(pady=10)
         self.exit_button = tk.Button(self, text="종료", command=self.close_application)
@@ -29,7 +36,8 @@ class Program(tk.Tk):
         if self.loading is not None and self.loading.busy:
             return
         self.loading = Loading(self.progress, self.status, self.new_task_button,
-                               dxf_detail=self.dxf_detail.get())
+                               dxf_detail=self.dxf_detail.get(),
+                               encoding=None if self.encoding.get() == "자동 감지" else self.encoding.get())
         self.loading.run()
 
     def close_application(self):

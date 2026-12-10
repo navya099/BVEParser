@@ -1,7 +1,7 @@
 import os
 import random
 
-import chardet
+from OpenBveApi.System.TextEncoding import TextEncoding
 from loggermodule import logger
 from RouteManager2.CurrentRoute import CurrentRoute
 from TrainManager.TrainManager import TrainManagerBase
@@ -12,11 +12,7 @@ import time
 
 
 def detect_encoding(path):
-    # 파일을 열어 일부를 읽어서 인코딩을 감지합니다
-    with open(path, 'rb') as file:
-        raw_data = file.read(10000)  # 처음 10000 바이트를 읽어봄
-        result = chardet.detect(raw_data)  # 인코딩 탐지
-        return result['encoding']
+    return TextEncoding.get_system_encoding_from_file(path)
 
 
 class Plugin(RouteInterface):
@@ -43,37 +39,25 @@ class Plugin(RouteInterface):
         # Set TrainDownloadLocation to an empty string
         Plugin.CurrentOptions.TrainDownloadLocation = ""
 
-    def CanLoadRoute(self, path: str) -> bool:
-        if not path or not os.path.exists(path):
+    def CanLoadRoute(self, path: str, encoding=None) -> bool:
+        self.LastException = None
+        self.route_encoding = None
+        if not path or not os.path.isfile(path) or not path.lower().endswith(('.csv', '.rw')):
             return False
-        if path.lower().endswith(".rw"):
+        try:
+            lines, self.route_encoding = TextEncoding.read_lines(path, encoding)
+            if path.lower().endswith('.csv'):
+                return not any('meshbuilder' in line.lower() for line in lines[:30])
             return True
-        if path.lower().endswith(".csv"):
-            encoding = detect_encoding(path)  # 파일 인코딩 탐지
-            with open(path, 'r', encoding=encoding) as file:
-                for i in range(30):
-                    try:
-                        line = file.readline()
-                        if not line:
-                            break  # 파일 끝에 도달하면 종료
-                        if "meshbuilder" in line.lower():
-                            # 첫 30줄 내에 'meshbuilder'가 포함되어 있으면 False 반환
-                            return False
-                    except Exception as ex:
-
-                        logger.critical(ex)
-                        return False
-
-            return True
-
-        return False
+        except (OSError, UnicodeError, LookupError) as ex:
+            self.LastException = ex
+            logger.error('Route encoding validation failed: %s', ex)
+            return False
 
     def LoadRoute(self, path: str, encoding: str, train_path: str,
                   object_path: str, sound_path: str,
                   preview_only: bool, route: object) -> bool:
         Plugin.CurrentOptions.TrainDownloadLocation = ''
-        if encoding is None:
-            encoding = 'utf-8'
 
         self.LastException = None
         self.Cancel = False
@@ -84,6 +68,8 @@ class Plugin(RouteInterface):
         try:
             logger.info(f"Loading route file: {path}")
             logger.info(f"INFO: Route file hash {Path.get_checksum(path)}")
+            if encoding is None:
+                encoding = TextEncoding.get_system_encoding_from_file(path)
             logger.info(f'Encoding: {encoding}')
             isrw = path.lower().endswith(".rw")
             logger.info(f"Route file format is: {'RW' if isrw else 'CSV'}")

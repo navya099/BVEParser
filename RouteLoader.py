@@ -16,8 +16,10 @@ logger = logging.getLogger(__name__)
 class RouteLoader:
     """One route per instance. Call close() after loading/exporting."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, *, encoding=None):
         self.path = os.path.abspath(os.path.expanduser(os.fspath(path)))
+        self.requested_encoding = encoding
+        self.encoding = None
         self.plugin = Plugin()
         self.plugin.CurrentProgress = 0.0
         self.current_route = CurrentRoute()
@@ -62,15 +64,17 @@ class RouteLoader:
                 return False, f"루트 파일이 없습니다: {self.path}"
             self._plugin_active = True
             self.plugin.load(self.host, None, self.options, None)
-            if not self.plugin.CanLoadRoute(self.path):
-                return False, "유효하지 않은 루트 파일입니다."
-            encoding = TextEncoding.get_system_encoding_from_file(self.path)
+            valid = (self.plugin.CanLoadRoute(self.path, self.requested_encoding)
+                     if self.requested_encoding else self.plugin.CanLoadRoute(self.path))
+            if not valid:
+                return False, str(getattr(self.plugin, 'LastException', None) or "유효하지 않은 루트 파일입니다.")
+            self.encoding = getattr(self.plugin, 'route_encoding', None) or TextEncoding.get_system_encoding_from_file(self.path)
             object_path = os.path.join(self.get_railway_folder(self.path), "Object")
             if progress_callback is not None:
                 monitor = threading.Thread(target=poll, name="BVE-progress", daemon=True)
                 monitor.start()
             self._loaded = bool(self.plugin.LoadRoute(
-                self.path, encoding, '', object_path, '', False, self.current_route
+                self.path, self.encoding, '', object_path, '', False, self.current_route
             ))
             return self._loaded, None if self._loaded else str(getattr(self.plugin, "LastException", None) or "루트 로딩 실패")
         except Exception as ex:

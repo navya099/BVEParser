@@ -7,6 +7,7 @@ from pathlib import Path
 import math
 import ezdxf
 from .schemas import RouteExportData
+from .dxf_bulk import add_lwpolyline_bulk
 
 
 @dataclass(frozen=True)
@@ -90,7 +91,7 @@ class _Drawing:
         attrs = self.layer(layer, color)
         points = [(p[0], p[1]) for p in points]
         if len(points) > 1:
-            self.msp.add_lwpolyline(points, format='xy', dxfattribs=attrs)
+            add_lwpolyline_bulk(self.msp, points, dxfattribs=attrs)
         elif points:
             self.msp.add_point(points[0], dxfattribs=attrs)
 

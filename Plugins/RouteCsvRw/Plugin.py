@@ -64,6 +64,7 @@ class Plugin(RouteInterface):
         self.CurrentProgress = 0.0
         self.IsLoading = True
         Plugin.CurrentRoute = route
+        self._owned_route = route
 
         try:
             logger.info(f"Loading route file: {path}")
@@ -94,3 +95,7 @@ class Plugin(RouteInterface):
         self.Cancel = True
         while self.IsLoading:
             time.sleep(0.1)
+        owned = getattr(self, "_owned_route", None)
+        if owned is not None and Plugin.CurrentRoute is owned:
+            Plugin.CurrentRoute = None
+        self._owned_route = None

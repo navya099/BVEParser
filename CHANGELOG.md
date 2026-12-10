@@ -4,6 +4,11 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-10 — R6-C large-route optimization (Windows validation pending)
+- R6-B user validation complete; frozen baseline.
+- Bulk DXF vertices, conservative independent state copies, unnecessary transformation elimination, and global route-reference cleanup.
+- 72/72 regression tests; 84/84 standard + 28/28 large-route outputs matched. 500km synthetic detailed export: 21.739s → 13.465s. See EXPORTER_REFACTOR_R6_C.md and raw benchmark logs for limitations.
+
 ## - 2026-12-10 — Exporter refactor R4 (Windows validation pending)
 - R3 user confirmed normal operation; baseline frozen.
 - Independent TXT/CSV/JSON/DXF/LandXML snapshot writers with common interface and optional Python API format selection.

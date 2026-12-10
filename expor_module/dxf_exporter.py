@@ -2,6 +2,7 @@
 from pathlib import Path
 import ezdxf
 from .schemas import AlignmentRecord
+from .dxf_bulk import add_lwpolyline_bulk
 
 
 class DXFManager:
@@ -27,7 +28,8 @@ class DXFManager:
             self.msp.add_text(str(al.starting_distance), dxfattribs={
                 'height': 4, 'layer': 'chainage', 'insert': (al.x, al.y)})
         self.msp.add_polyline3d(xyz_coords, dxfattribs={'layer': 'plan3d'})
-        self.msp.add_lwpolyline(xyz_coords, dxfattribs={'layer': 'plan2d', 'const_width': 4})
+        add_lwpolyline_bulk(self.msp, xyz_coords, legacy_width=True,
+                            dxfattribs={'layer': 'plan2d', 'const_width': 4})
 
 
 # Keep the historical spelling used by R4 and external callers.

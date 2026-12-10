@@ -133,14 +133,11 @@ class Parser8:
                 c = d / math.sqrt(1.0 + p * p)
                 h = c * p
 
-            TrackYaw = math.atan2(direction.x, direction.y)
-            TrackPitch = math.atan(data.Blocks[i].Pitch)
-            GroundTransformation = Transformation(TrackYaw, 0.0, 0.0)
-            TrackTransformation = Transformation(TrackYaw, TrackPitch, 0.0)
+            # Only a branch without an upcoming block needs this transformation.
+            TrackTransformation = None
 
             # rail-aligned objects
-            for railInBlock in range(len(data.Blocks[i].Rails)):
-                railKey = list(data.Blocks[i].Rails.keys())[railInBlock]
+            for railKey in data.Blocks[i].Rails:
                 if railKey > 0 and not data.Blocks[i].Rails[railKey].RailStarted and not \
                         self.Plugin.CurrentRoute.Tracks[railKey].Elements[n].ContainsSwitch:
                     # NOTE: If element contains a switch, it must be valid
@@ -149,13 +146,9 @@ class Parser8:
                 # rail
                 pos = 0
 
-                RailTransformation = Transformation()
-                planar, updown = 0.0, 0.0
-                if railKey == 0:
-                    # rail 0
-                    RailTransformation = Transformation(TrackTransformation, planar, updown, 0.0)
-                    pos = position
-                else:
+                if railKey != 0:
+                    RailTransformation = Transformation()
+                    planar, updown = 0.0, 0.0
                     # rails 1-infinity
                     x = data.Blocks[i].Rails[railKey].RailStart.x
                     y = data.Blocks[i].Rails[railKey].RailStart.y
@@ -227,6 +220,9 @@ class Parser8:
                     else:
                         planar = 0.0
                         updown = 0.0
+                        if TrackTransformation is None:
+                            TrackTransformation = Transformation(math.atan2(direction.x, direction.y),
+                                                               math.atan(data.Blocks[i].Pitch), 0.0)
                         RailTransformation = Transformation(TrackTransformation, 0.0, 0.0, 0.0)
                     self.CurrentRoute.Tracks[railKey].Elements[n].StartingTrackPosition = starting_distance
                     self.CurrentRoute.Tracks[railKey].Elements[n].WorldPosition = pos

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import ezdxf
+import json
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIXTURES = {
@@ -60,11 +61,20 @@ def main(baseline):
                 old, new = (dest / filename for dest in outputs)
                 if filename.endswith('.dxf'):
                     assert dxf_signature(old) == dxf_signature(new), (name, filename)
+                elif filename == 'structures.json' and name == 'rails.csv':
+                    before, after = json.loads(old.read_text()), json.loads(new.read_text())
+                    assert before == [] and len(after) == 2
+                    rows = (outputs[1] / 'bve_freeobjcoordinates.txt').read_text().splitlines()
+                    for rec, row in zip(after, rows):
+                        sta, key, typ, obj, x, y, z = row.split(',')
+                        assert rec['category'] == 'freeobj' and rec['rail_key'] == int(key)
+                        assert rec['starting_distance'] == float(sta)
+                        assert tuple(rec[k] for k in ('x','y','z')) == tuple(map(float,(x,y,z)))
                 else:
                     assert old.read_bytes() == new.read_bytes(), (name, filename)
                 count += 1
             print(f'{name}: {len(EXPECTED)} outputs matched')
-        print(f'PASS: {count}/{count} output comparisons (DXF geometry; other files byte-for-byte)')
+        print(f'PASS: {count}/{count} output comparisons (DXF geometry; 1 intentional JSON expansion; others byte-for-byte)')
 
 if __name__ == '__main__':
     main(sys.argv[1])

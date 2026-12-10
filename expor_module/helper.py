@@ -38,28 +38,27 @@ def index_track_elements(elements):
     return result
 
 
-def calculate_world_position(origin_coord: Vector3,  track_position: float, starting_distance: float, world_side: Transformation, world_up: Transformation, world_direction: Transformation) -> Vector3:
+def calculate_world_position(origin_coord: Vector3, track_position: float,
+                             starting_distance: float, world_side: Vector3,
+                             world_up: Vector3, world_direction: Vector3,
+                             *, lateral=0.0, vertical=0.0) -> Vector3:
+    """Local offsets in the rail basis, with absolute target station.
+
+    The origin is the rail position at track_position, not a local offset.
+    Preserve the FreeObj arithmetic ordering and never mutate the origin.
     """
-    월드좌표 계산 함수
-    Arguments:
-        origin_coord: 배치할 선로 중심 좌표
-        track_position: 선로 중심 좌표의 측점(m)
-        starting_distance: 설치할 좌표의 측점(m)
-        world_direction:
-    """
-    worid_position = origin_coord.clone() # 안전하게 복사
-    dz = track_position - starting_distance # 선로 중심 측점과 대상 측점의 거리차 계산
-    worid_position += origin_coord.x * world_side.X + \
-                     origin_coord.y * world_up.Y + \
-                     dz * world_direction.Z
-    return worid_position
+    dz = starting_distance - track_position
+    return origin_coord + (lateral * world_side + vertical * world_up + dz * world_direction)
+
 
 def get_object_name(index: int, obj_dict: ObjectDictionary):
-    """오브젝트 딕셔너리에서 인덱스로 이름 반환"""
-    try:
-        return obj_dict.get(index)
-    except KeyError:
-        return None
+    """Normalize the parser's string and [path] object representations."""
+    obj = obj_dict.get(index) if obj_dict is not None else None
+    if isinstance(obj, (list, tuple)):
+        obj = obj[0] if obj else None
+    if isinstance(obj, str):
+        return obj
+    return getattr(obj, 'path', None)
 
 
 # 오브젝트 파일에 면(face)을 만드는 명령이 하나도 없으면 빈 오브젝트 (null.csv 등)

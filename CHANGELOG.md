@@ -4,6 +4,20 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-10 — Exporter refactor R3 (Windows validation pending)
+- R2 user confirmed normal operation; baseline frozen.
+- Correct rail-relative object insertion positions, add shared StructureExtractor and JSON categories for rail-aligned FreeObj, Dike, Pole, Form/Roof edges.
+- Register missing structure definitions and preserve Wall/Dike/Pole block state without aliasing.
+- 32 automated tests passed in isolated processes; 47 unchanged R2 outputs + 1 verified intentional JSON expansion.
+- GroundFreeObj coordinates, center mesh deformation, rotation/mirroring metadata and Windows real-route validation remain open.
+
+## - 2026-12-10 — Exporter refactor R2 (Windows validation pending)
+- R1 user confirmed normal operation; frozen baseline for R2.
+- New RouteDataExtractor and RouteExportData snapshot: single track/block traversal, shared main-track coordinates, typed legacy records.
+- Separate legacy TXT serialization; retain original BVEExporter API and all 12 output formats.
+- 23/23 automated tests passed (including Linux/Xvfb GUI); 48/48 R1 output comparisons matched.
+- Wall geometry, actual large route performance and Windows R2 validation remain open.
+
 ## - 2026-12-10 — Exporter refactor R1 (Windows validation pending)
 - Centralized BVE coordinate conversion, horizontal direction and rail basis creation; preserved output order and data schemas.
 - Replaced repeated station scans with first-match dictionary indexing and removed read-only deep copy.

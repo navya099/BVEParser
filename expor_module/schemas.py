@@ -47,9 +47,9 @@ class StructureRecord:
         category: 분류( wall, dike, freeobj , form, 등)
         rail_key: 배치 기준 레일 인덱스
         object_name: 오브젝트 명칭
-        x: 오브젝트 최종 x좌표
-        y: 오브젝트 최종 y좌표
-        z: 오브젝트 최종 z좌표
+        x: 오브젝트 삽입 기준점 x좌표
+        y: 오브젝트 삽입 기준점 y좌표
+        z: 오브젝트 삽입 기준점 z좌표
     """
     starting_distance: float
     category: str             # 구분 ("wall" 등)
@@ -57,7 +57,7 @@ class StructureRecord:
     object_name: str          # 오브젝트 명칭/인덱스
     x: float
     y: float
-    z: float                  # 오브젝트 최종 좌표
+    z: float                  # 오브젝트 삽입 기준점 좌표
 
 
 @dataclass(frozen=True)

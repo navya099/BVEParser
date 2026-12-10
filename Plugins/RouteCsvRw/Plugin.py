@@ -8,7 +8,6 @@ from TrainManager.TrainManager import TrainManagerBase
 from OpenBveApi.Routes.RouteInterface import RouteInterface
 from OpenBveApi.System.BaseOptions import BaseOptions
 from OpenBveApi.System.Path import Path
-import traceback
 import time
 
 
@@ -82,30 +81,28 @@ class Plugin(RouteInterface):
         self.IsLoading = True
         Plugin.CurrentRoute = route
 
-        logger.info(f"Loading route file: {path}")
-        logger.info(f"INFO: Route file hash {Path.get_checksum(path)}")
-        logger.info(f'Encoding: {encoding}')
-        # First, check the format of the route file
-        # RW routes were written for BVE1 / 2, and have a different command syntax
-        isrw = path.lower().endswith(".rw")
-        logger.info(f"Route file format is: {'RW' if isrw else 'CSV'}\n")
         try:
+            logger.info(f"Loading route file: {path}")
+            logger.info(f"INFO: Route file hash {Path.get_checksum(path)}")
+            logger.info(f'Encoding: {encoding}')
+            isrw = path.lower().endswith(".rw")
+            logger.info(f"Route file format is: {'RW' if isrw else 'CSV'}")
             from .CsvRwRouteParser import Parser
             parser = Parser()
             parser.parse_route(path, isrw, encoding,
                                train_path, object_path, sound_path,
                                preview_only, self)
-            self.IsLoading = False
+            if self.Cancel:
+                self.LastException = RuntimeError("루트 로딩 취소")
+                return False
+            self.CurrentProgress = 1.0
             return True
-
         except Exception as ex:
-            route = None
-            logger.critical("An unexpected error occured whilst attempting to load the following routefile: " + path)
-            self.IsLoading = False
             self.LastException = ex
-            logger.critical(ex)
-            logger.critical(traceback.print_exc())
+            logger.exception("Route loading failed: %s", path)
             return False
+        finally:
+            self.IsLoading = False
 
     def Unload(self):
         self.Cancel = True

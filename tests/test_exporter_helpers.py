@@ -41,14 +41,13 @@ class Helpers(unittest.TestCase):
         records = exporter.extract_alignment(route)
         self.assertEqual([r.starting_distance for r in records], [0,25])
         self.assertEqual((records[0].x,records[0].y,records[0].z), (1,3,2))
-        wall = SimpleNamespace(exists=True,object_type=3)
-        data = SimpleNamespace(BlockInterval=25, Blocks=[SimpleNamespace(RailWall={0:wall}),SimpleNamespace(RailWall={}),SimpleNamespace(RailWall={0:wall})], Structure=SimpleNamespace(WallL={3:'wall.csv'}))
-        # The pre-existing wall geometry routine has a separate unresolved vector/basis issue.
-        # Mock only that routine to exercise the optimized lookup, not the geometry.
-        with patch('expor_module.exporter.calculate_world_position',return_value=Vector3(4,5,6)) as calc:
-            structures = exporter.extract_structure(data,route)
-        self.assertEqual(calc.call_count,1)
-        self.assertEqual((structures[0].x,structures[0].y,structures[0].z),(4,6,5))
+        wall = SimpleNamespace(exists=True, object_type=3, direction=-1, left_objects={3:'wall.csv'}, right_objects={})
+        def block(walls):
+            return SimpleNamespace(RailWall=walls, Rails={0:SimpleNamespace(RailStarted=True)}, RailFreeObj={})
+        data = SimpleNamespace(FirstUsedBlock=0, BlockInterval=25, Blocks=[block({0:wall}),block({}),block({0:wall})], Structure=SimpleNamespace())
+        structures = exporter.extract_structure(data,route)
+        self.assertEqual(len(structures),1)
+        self.assertEqual((structures[0].x,structures[0].y,structures[0].z),(1,3,2))
         self.assertEqual(structures[0].object_name,'wall.csv')
 
 if __name__ == '__main__':

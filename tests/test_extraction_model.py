@@ -37,9 +37,9 @@ def sample():
         return NS(**dict(dict(Pitch=.01, Height=0, Station=-1, Forms=[],
                      Rails={0: NS(RailStarted=True)}, RailFreeObj={}, RailType=[],
                      RailWall={}), **kw))
-    wall = NS(exists=True, object_type=1)
+    wall = NS(exists=True, object_type=1, direction=-1, left_objects={1:'wall.csv'}, right_objects={})
     blocks = CountedList([block(RailWall={0: wall}), block(), block(), block(),
-                         block(Station=0, Forms=[NS(primary_rail=0, secondary_rail=1,
+                         block(RailWall={0:wall}, Station=0, Forms=[NS(primary_rail=0, secondary_rail=1,
                              roof_type=2, form_type=3)]), block(), block()])
     data = NS(FirstUsedBlock=4, BlockInterval=25, Blocks=blocks,
               Structure=NS(WallL={1:'wall.csv'}, RailObjects={}))
@@ -61,8 +61,8 @@ class ExtractionModel(unittest.TestCase):
         self.assertEqual(snapshot.blocks[0].pitch, .01)
         self.assertEqual(snapshot.stations[0].name, '시험역')
         self.assertEqual(snapshot.forms[0].secondary_rail, 1)
-        # Wall station lookup must still see padding beyond the alignment cutoff.
-        self.assertEqual(snapshot.structures[0].starting_distance, 0)
+        # R3 excludes unparsed and padded stations from structure placement.
+        self.assertEqual(snapshot.structures[0].starting_distance, 100)
         self.assertEqual(snapshot.structures[0].object_name, 'wall.csv')
         for elem in route.Tracks[0].Elements:
             self.assertEqual(sum(call.args[0] is elem.WorldPosition for call in transform.call_args_list), 1)

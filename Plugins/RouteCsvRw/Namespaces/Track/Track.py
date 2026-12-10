@@ -2300,8 +2300,8 @@ class Parser7:
                         logger.error(f'FreeObjStructureIndex is expected to be non-negative in Track.FreeObj at line '
                                      f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                     else:
-                        if idx >= 0 and idx not in data.Blocks[block_index].Rails or not \
-                                data.Blocks[block_index].Rails[idx].RailStarted:
+                        if idx >= 0 and (idx not in data.Blocks[block_index].Rails or not \
+                                data.Blocks[block_index].Rails[idx].RailStarted):
                             logger.warning(f'RailIndex {idx} could be out of range in Track.FreeObj at line '
                                            f"{expression.Line} ,column {expression.Column} in file {expression.File}")
 

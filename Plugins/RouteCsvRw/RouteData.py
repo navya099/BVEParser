@@ -82,7 +82,10 @@ class RouteData:
                                 )
                     self.Blocks[i].Rails[key] = rail
                 if not preview_only:
-                    self.Blocks[i].RailPole = self.Blocks[i - 1].RailPole.copy()
+                    previous = self.Blocks[i - 1]
+                    self.Blocks[i].RailWall = {k: v.clone() for k, v in previous.RailWall.items()}
+                    self.Blocks[i].RailDike = {k: v.clone() for k, v in previous.RailDike.items()}
+                    self.Blocks[i].RailPole = [copy.copy(p) for p in previous.RailPole]
 
                 self.Blocks[i].Pitch = self.Blocks[i - 1].Pitch
 

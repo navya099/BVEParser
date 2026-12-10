@@ -99,8 +99,8 @@ class RouteLoader:
             os.makedirs(output_dir, exist_ok=True)
             # Lazy import: parsing-only mode does not require the exporter.
             from expor_module.exporter import BVEExporter
-            exporter = BVEExporter(output_dir=output_dir)
-            result = exporter.extract_and_save(route_data, self.current_route)
+            exporter = BVEExporter(data=route_data, current_route=self.current_route, output_dir=output_dir)
+            result = exporter.extract_and_save()
             return bool(result), None if result else "데이터 추출 실패"
         except Exception as ex:
             logger.exception("데이터 추출 오류")

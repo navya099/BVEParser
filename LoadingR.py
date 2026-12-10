@@ -1,3 +1,4 @@
+import os
 from tkinter import filedialog, messagebox
 from RouteLoader import RouteLoader
 import threading
@@ -7,6 +8,9 @@ from expor_module.exporter import BVEExporter
 
 def askfile():
     return filedialog.askopenfilename(title="루트 파일 선택", filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
+
+def askdirectory():
+    return filedialog.askdirectory(title="저장 경로 선택")
 
 class Loading:
     """Tkinter GUI 전용 래퍼"""
@@ -36,8 +40,11 @@ class Loading:
                 current_route = getattr(loader, "current_route", None)
                 if route_data and current_route:
                     # Vermoute 익스포터 실행
-                    exporter = BVEExporter()
-                    result = exporter.extract_and_save(route_data, current_route)
+                    target_directory = askdirectory()
+                    if target_directory:
+                        output_dir = target_directory or ''
+                    exporter = BVEExporter(route_data, current_route, output_dir=output_dir)
+                    result = exporter.extract_and_save()
                     if result:
                         messagebox.showinfo("정보", "루트 로딩 및 추출 성공!")
                     else:

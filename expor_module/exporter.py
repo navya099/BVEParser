@@ -17,7 +17,10 @@ from .landxml_exporter import LandXMLExporter
 from .schemas import AlignmentRecord, StructureRecord
 
 class BVEExporter:
-    def __init__(self, output_dir: str = ''):
+    def __init__(self, data: RouteData, current_route: CurrentRoute, output_dir: str = ''):
+        self.data = data
+        self.current_route = current_route
+
         # output_dir이 없으면 OS별 임시 폴더(Windows: Temp, Linux: /tmp) 하위에 생성
         if not output_dir or not output_dir.strip():
             from pathlib import Path
@@ -25,19 +28,19 @@ class BVEExporter:
         self.output_dir = output_dir
         os.makedirs(self.output_dir, exist_ok=True)
 
-    def extract_and_save(self, data: RouteData, current_route: CurrentRoute) -> bool:
+    def extract_and_save(self) -> bool:
         """
         apply_route_data 완료 후 RouteData에서 데이터를 추출하여 저장합니다.
         """
         try:
             # 선형 순회
-            alignments = self.extract_alignment(current_route)
+            alignments = self.extract_alignment()
 
             # 2. 구조물 추출
-            structures = self.extract_structure(data, current_route)
+            structures = self.extract_structure()
 
             # 파일 덤프 실행
-            self.export_route_data(current_route, data)
+            self.export_route_data()
             self._save_csv(alignments, "alignment.csv")
             self._save_json(structures, "structures.json")
             #LANDXML 추출
@@ -51,7 +54,7 @@ class BVEExporter:
             print(f"데이터 추출 예외 발생!\n {e}")
             return False
 
-    def extract_alignment(self, current_route: CurrentRoute):
+    def extract_alignment(self):
         """선형 추출 메서드"""
 
         alignments = []
@@ -62,7 +65,7 @@ class BVEExporter:
         element[i].StartingTrackPosition = i * 25
         """
 
-        elements = copy.deepcopy(current_route.Tracks[0].Elements) # 안전하게 복사
+        elements = copy.deepcopy(self.current_route.Tracks[0].Elements) # 안전하게 복사
         last_station = -1.0  # 이전 측점 기록용 변수
         for elem in elements:
             # 1. 선형 데이터 추출 (메인 레일 Rail 0 기준)
@@ -100,8 +103,11 @@ class BVEExporter:
                 raise AttributeError("선형 데이터가 비어있습니다.")
         return alignments
 
-    def extract_structure(self, data: RouteData, current_route: CurrentRoute):
+    def extract_structure(self):
         structures = []
+        data = self.data
+        current_route = self.current_route
+
         block_interval = getattr(data, 'BlockInterval', 25.0)  # 기본 블록 간격 (보통 25m)
 
         # 블록 순회 (인덱스와 함께 가져옴)
@@ -162,12 +168,13 @@ class BVEExporter:
             json.dump(data_list, f, ensure_ascii=False, indent=4)
 
 
-    def export_route_data(self, current_route, data):
+    def export_route_data(self):
         """
         원본 apply_route_data() 실행 완료 후,
         current_route와 data 객체에서 선형/레일/시설물 데이터를 추출하여 저장합니다.
         """
-
+        data = self.data
+        current_route = self.current_route
         rail_info = []
         form_info = []
         stacoordinates = []

@@ -28,22 +28,44 @@ class Path:
 
     @staticmethod
     def is_absolute_path(path: str) -> bool:
-        if len(path) < 1:
-            return False
-        if path[0] == Path.PathSeparationChars or path[0] == Path.PathSeparationChars[1]:
-            # e.g.
-            #  \Test\Foo.txt(Windows)
-            # / Test / Foo.txt(Windows, Unix)
-            return True
-        if len(path) < 3:
-            return False
+        return bool(path) and (path[0] in Path.PathSeparationChars or
+            (len(path) >= 3 and path[1] == ':' and path[2] in Path.PathSeparationChars))
 
-        if path[1] == ':' and path[2] == Path.PathSeparationChars[0] or path[2] == Path.PathSeparationChars[1]:
-            # e.g.
-            #  C:\Test\Foo.txt (Windows)
-            #  C:/Test/Foo.txt (Windows)
-            return True
-        return False
+    @staticmethod
+    def resolve_reference(base: str, reference: str) -> str:
+        """Resolve BVE separators and unique case-insensitive names on disk.
+
+        Exact spelling wins; ambiguous case matches must not pick arbitrary files.
+        Missing paths are returned for the caller's normal missing-file handling.
+        No persistent cache: repeated GUI loads see changes on disk.
+        """
+        reference = os.fspath(reference).replace('\\', os.sep).replace('/', os.sep)
+        # A foreign drive or UNC path cannot be mapped safely on POSIX.
+        if os.name != 'nt' and (reference.startswith('//') or
+                (len(reference) >= 2 and reference[1] == ':')):
+            raise FileNotFoundError(f'Unsupported Windows absolute reference: {reference}')
+        candidate = os.path.join(os.fspath(base), reference)
+        if os.path.exists(candidate):
+            return candidate
+        def resolve(path):
+            if os.path.exists(path):
+                return path
+            parent, name = os.path.split(path)
+            if not name or parent == path:
+                return path
+            parent = resolve(parent) if parent else ''
+            exact = os.path.join(parent, name)
+            if os.path.exists(exact):
+                return exact
+            try:
+                matches = [entry for entry in os.listdir(parent or '.')
+                           if entry.casefold() == name.casefold()]
+            except (FileNotFoundError, NotADirectoryError):
+                return exact
+            if len(matches) > 1:
+                raise OSError(f'Ambiguous case-insensitive reference: {exact} ({matches})')
+            return os.path.join(parent, matches[0]) if matches else exact
+        return resolve(candidate)
 
     @staticmethod
     def contains_invalid_chars(expression: str) -> bool:

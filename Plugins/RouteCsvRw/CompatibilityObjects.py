@@ -1,5 +1,6 @@
 import os
 from loggermodule import logger
+from OpenBveApi.System.Path import Path
 
 
 class Parser11:
@@ -10,10 +11,11 @@ class Parser11:
         n = ''
         try:
             # Catch completely malformed path references
-            n = os.path.join(object_path, filename)
-        except FileNotFoundError:
+            n = Path.resolve_reference(object_path, filename)
+        except (OSError, ValueError) as ex:
+            logger.warning("Object path resolution failed: %s", ex)
             return False, filename
-        if os.path.exists(n):
+        if os.path.isfile(n):
             filename = n
             # The object exists, and does not require a compatibility object
             return True, filename
@@ -25,10 +27,11 @@ class Parser11:
                 fn = "Midland Suburban Line Objects" + filename[21:]
                 try:
                     # Catch completely malformed path references
-                    n = os.path.join(object_path, fn)
-                except FileNotFoundError:
+                    n = Path.resolve_reference(object_path, fn)
+                except (OSError, ValueError) as ex:
+                    logger.warning("Object path resolution failed: %s", ex)
                     return False, filename
-                if os.path.exists(n):
+                if os.path.isfile(n):
                     filename = n
                     return True, filename
             # The Midland Suburban Line expects BRSema4Sigs to be placed in it's object folder,
@@ -37,10 +40,11 @@ class Parser11:
                 fn = "BrSema4Sigs" + filename[33:]
                 try:
                     # Catch completely malformed path references
-                    n = os.path.join(object_path, fn)
-                except FileNotFoundError:
+                    n = Path.resolve_reference(object_path, fn)
+                except (OSError, ValueError) as ex:
+                    logger.warning("Object path resolution failed: %s", ex)
                     return False, filename
-                if os.path.exists(n):
+                if os.path.isfile(n):
                     filename = n
                     # The object exists, and does not require a compatibility object
                     return True, filename
@@ -50,10 +54,11 @@ class Parser11:
                 fn = "FirstBrnoTrack" + filename[22:]
                 try:
                     # Catch completely malformed path references
-                    n = os.path.join(object_path, fn)
-                except FileNotFoundError:
+                    n = Path.resolve_reference(object_path, fn)
+                except (OSError, ValueError) as ex:
+                    logger.warning("Object path resolution failed: %s", ex)
                     return False, filename
-                if os.path.exists(n):
+                if os.path.isfile(n):
                     filename = n
                     # The object exists, and does not require a compatibility object
                     return True, filename
@@ -63,10 +68,11 @@ class Parser11:
                 fn = "brsigs" + filename[10:]
                 try:
                     # Catch completely malformed path references
-                    n = os.path.join(object_path, fn)
-                except FileNotFoundError:
+                    n = Path.resolve_reference(object_path, fn)
+                except (OSError, ValueError) as ex:
+                    logger.warning("Object path resolution failed: %s", ex)
                     return False, filename
-                if os.path.exists(n):
+                if os.path.isfile(n):
                     filename = n
                     # The object exists, and does not require a compatibility object
                     return True, filename

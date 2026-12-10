@@ -8,6 +8,7 @@ from .Structures.Expression import Expression
 from OpenBveApi.Math.Math import NumberFormats
 from .Structures.PositionedExpression import PositionedExpression
 from OpenBveApi.System.TextEncoding import TextEncoding
+from OpenBveApi.System.Path import Path
 
 
 class Parser1:
@@ -298,21 +299,13 @@ class Parser1:
                                         offset = 0.0
 
                                     try:
-                                        files.append(os.path.join(os.path.dirname(expressions[i].File), file))
-                                    except Exception as ex:
-                                        continue_with_next_expression = True
-                                        logger.error(f"The filename {file} contains invalid characters in {t} {epilog}")
-                                        expressions.pop(i)
-                                        i -= 1
-                                        break
-
+                                        resolved = Path.resolve_reference(os.path.dirname(expressions[i].File), file)
+                                        if not os.path.isfile(resolved):
+                                            raise FileNotFoundError(resolved)
+                                    except (OSError, ValueError) as ex:
+                                        raise OSError(f"$Include file {file!r} could not be resolved{epilog}: {ex}") from ex
+                                    files.append(resolved)
                                     offsets.append(offset)
-                                    if not os.path.exists(files[ia]):
-                                        continue_with_next_expression = True
-                                        logger.error(f"The file {file} could not be found in {t} {epilog}")
-                                        expressions.pop(i)
-                                        i -= 1
-                                        break
 
                                     if 2 * ia + 1 < len(args):
                                         success, out = NumberFormats.try_parse_double_vb6(args[2 * ia + 1])
@@ -346,6 +339,10 @@ class Parser1:
                                     # Get the text encoding of our $Include file
 
                                     parent_encoding = source_encodings.get(os.path.abspath(expressions[i].File), encoding)
+                                    parent_chain = getattr(expressions[i], 'IncludeChain', (os.path.realpath(expressions[i].File),))
+                                    include_path = os.path.realpath(files[chosen_index])
+                                    if include_path in parent_chain:
+                                        raise ValueError(f"Cyclic $Include{epilog}: {include_path}")
                                     lines, include_encoding = TextEncoding.read_lines(
                                         files[chosen_index], default_encoding=parent_encoding)
                                     source_encodings[os.path.abspath(files[chosen_index])] = include_encoding
@@ -356,6 +353,8 @@ class Parser1:
                                         files[chosen_index], lines, False,
                                         offsets[chosen_index] + expressions[i].TrackPositionOffset)
 
+                                    for included in expr:
+                                        included.IncludeChain = (*parent_chain, include_path)
                                     if len(expr) == 0:
                                         # 표현식이 없으면 제거
                                         expressions.pop(i)

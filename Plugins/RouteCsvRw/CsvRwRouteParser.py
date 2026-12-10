@@ -78,7 +78,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
         data = RouteData(preview_only)
         if not preview_only:
             data.Blocks[0].Background = 0
-            data.Blocks[0].Fog = Fog(self.CurrentRoute.NoFogStart, self.CurrentRoute.NoFogEnd, Color24.Grey, 0)
+            data.Blocks[0].Fog = Fog(self.CurrentRoute.NoFogStart, self.CurrentRoute.NoFogEnd, Color24.Grey(), 0)
             data.Blocks[0].Cycle = [-1]
             data.Blocks[0].Height = 0.3 if self.IsRW else 0
             data.Blocks[0].GroundFreeObj = []  # Empty list

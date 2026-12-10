@@ -24,6 +24,7 @@ from RouteManager2.SignalManager.SafetySystems import SafetySystem
 from RouteManager2.SignalManager.SectionTypes import SectionType
 from RouteManager2.SignalManager.SignalObject import SignalObject
 from RouteManager2.Stations.RouteStation import RouteStation
+from RouteManager2.Climate.Fog import Fog
 from OpenBveApi.System.Path import Path
 from OpenBveApi.Colors.Color24 import Color24
 from Plugins.RouteCsvRw.Structures.Signals.Section import Section
@@ -379,7 +380,7 @@ class Parser7:
                                          f'{expression.Line}, column {expression.Column} '
                                          f'in file {expression.File}')
                             r = 128
-                    elif r < 0 or r > 255:
+                    if r < 0 or r > 255:
                         logger.error(f'RedValue must be 0–255 in {command} at line '
                                      f'{expression.Line}, column {expression.Column} '
                                      f'in file {expression.File}')
@@ -392,7 +393,7 @@ class Parser7:
                                          f'{expression.Line}, column {expression.Column} '
                                          f'in file {expression.File}')
                             g = 128
-                    elif g < 0 or g > 255:
+                    if g < 0 or g > 255:
                         logger.error(f'GreenValue must be 0–255 in {command} at line '
                                      f'{expression.Line}, column {expression.Column} '
                                      f'in file {expression.File}')
@@ -405,21 +406,18 @@ class Parser7:
                                          f'{expression.Line}, column {expression.Column} '
                                          f'in file {expression.File}')
                             b = 128
-                    elif b < 0 or b > 255:
+                    if b < 0 or b > 255:
                         logger.error(f'BlueValue must be 0–255 in {command} at line '
                                      f'{expression.Line}, column {expression.Column} '
                                      f'in file {expression.File}')
                         b = 0 if b < 0 else 255
 
-                    if start < end:
-                        data.Blocks[block_index].Fog.start = float(start)
-                        data.Blocks[block_index].Fog.end = float(end)
-                    else:
-                        data.Blocks[block_index].Fog.start = self.CurrentRoute.NoFogStart
-                        data.Blocks[block_index].Fog.end = self.CurrentRoute.NoFogEnd
-
-                    data.Blocks[block_index].Fog.color = Color24(r, g, b)
-                    data.Blocks[block_index].FogDefined = True
+                    if not start < end:
+                        start = self.CurrentRoute.NoFogStart
+                        end = self.CurrentRoute.NoFogEnd
+                    block = data.Blocks[block_index]
+                    block.Fog = Fog(float(start), float(end), Color24(r, g, b), data.TrackPosition)
+                    block.FogDefined = True
 
             case TrackCommand.Section | TrackCommand.SectionS:
                 if not preview_only:

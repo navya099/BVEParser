@@ -9,6 +9,7 @@ from OpenBveApi.System.BaseOptions import BaseOptions
 from Plugins.RouteCsvRw.Plugin import Plugin
 from RouteManager2.CurrentRoute import CurrentRoute
 from OpenBveApi.System.TextEncoding import TextEncoding
+from OpenBveApi.System.Path import Path as BVEPath
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class RouteLoader:
             if not valid:
                 return False, str(getattr(self.plugin, 'LastException', None) or "유효하지 않은 루트 파일입니다.")
             self.encoding = getattr(self.plugin, 'route_encoding', None) or TextEncoding.get_system_encoding_from_file(self.path)
-            object_path = os.path.join(self.get_railway_folder(self.path), "Object")
+            object_path = BVEPath.resolve_reference(self.get_railway_folder(self.path), "Object")
             if progress_callback is not None:
                 monitor = threading.Thread(target=poll, name="BVE-progress", daemon=True)
                 monitor.start()
@@ -134,13 +135,14 @@ class RouteLoader:
         # First prefer an actual Railway ancestor or an alternate root with Route/Object.
         for candidate in ancestors:
             if candidate.name.casefold() == "railway" or (
-                (candidate / "Route").is_dir() and (candidate / "Object").is_dir()
+                os.path.isdir(BVEPath.resolve_reference(candidate, "Route")) and
+                os.path.isdir(BVEPath.resolve_reference(candidate, "Object"))
             ):
                 return str(candidate)
         # Then try a nearby sibling Railway directory, as in the original loader.
         for candidate in ancestors:
-            railway = candidate / "Railway"
-            if (railway / "Object").is_dir():
+            railway = BVEPath.resolve_reference(candidate, "Railway")
+            if os.path.isdir(BVEPath.resolve_reference(railway, "Object")):
                 return str(railway)
         # Preserve fallback for routes outside a standard Railway tree.
         return str(folder)

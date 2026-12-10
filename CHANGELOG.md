@@ -106,3 +106,8 @@
 - Shared BOM/legacy codec detection, strict root/include decoding, nested include paths, GUI/CUI codec override, RW Station defaults, UTF-16 object detection.
 - 54 prior + 11 new tests passed across separate runs; 84/84 R6-A output comparisons matched.
 - Ambiguous legacy encodings, Windows real-route and large-route performance testing remain open.
+
+## R6-C-FIX1
+- Resolve mixed BVE path separators and uniquely matched filesystem case for Includes and object registrations; reject missing/cyclic Include chains.
+- Instantiate independent Fog records; fix initial Fog color and RGB validation.
+- 80 automated tests and 84 baseline output comparisons passed. Real 441.7km command parse passed; ApplyRouteData killed before completion (memory limit suspected/observed OOM event). 121 object registration misses remain for FIX2.

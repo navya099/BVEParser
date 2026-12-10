@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from output_compare import comparable_bytes
 from pathlib import Path
 from unittest.mock import patch
 import ezdxf
@@ -144,6 +145,6 @@ class R5(unittest.TestCase):
         for name in EXPECTED|EXTRA:
             if name.endswith('.dxf'):
                 self.assertEqual(signature(ezdxf.readfile(gui/name)),signature(ezdxf.readfile(cui/name)),name)
-            else:self.assertEqual((gui/name).read_bytes(),(cui/name).read_bytes(),name)
+            else:self.assertEqual(comparable_bytes(gui/name),comparable_bytes(cui/name),name)
 
 if __name__=='__main__':unittest.main(verbosity=2)

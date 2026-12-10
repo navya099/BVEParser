@@ -2,6 +2,7 @@
 import sys
 import tempfile
 import unittest
+from output_compare import comparable_bytes
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -115,7 +116,7 @@ class ExtractionModel(unittest.TestCase):
                 if name.endswith('.dxf'):
                     self.assertEqual(dxf_signature(a), dxf_signature(b))
                 else:
-                    self.assertEqual(a.read_bytes(), b.read_bytes())
+                    self.assertEqual(comparable_bytes(a), comparable_bytes(b))
 
     def test_facade_extract_once(self):
         with tempfile.TemporaryDirectory() as temp:

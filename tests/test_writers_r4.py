@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from output_compare import comparable_bytes
 from pathlib import Path
 from unittest.mock import patch
 from dataclasses import asdict
@@ -52,7 +53,7 @@ class Writers(unittest.TestCase):
             if name.endswith('.dxf'):
                 self.assertEqual(dxf_signature(a),dxf_signature(b))
             else:
-                self.assertEqual(a.read_bytes(),b.read_bytes())
+                self.assertEqual(comparable_bytes(a),comparable_bytes(b))
 
     def test_selected_formats_and_alias(self):
         p = self.folder('selected')

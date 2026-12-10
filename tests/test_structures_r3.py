@@ -7,6 +7,7 @@ from unittest.mock import patch
 import sys
 import tempfile
 import unittest
+from output_compare import comparable_bytes
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from RouteLoader import RouteLoader
@@ -179,6 +180,6 @@ class Structures(unittest.TestCase):
             if name.endswith('.dxf'):
                 self.assertEqual(dxf_signature(cui/name),dxf_signature(gui/name))
             else:
-                self.assertEqual((cui/name).read_bytes(),(gui/name).read_bytes(),name)
+                self.assertEqual(comparable_bytes(cui/name),comparable_bytes(gui/name),name)
 
 if __name__=='__main__':unittest.main(verbosity=2)

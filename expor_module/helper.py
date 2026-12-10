@@ -66,14 +66,13 @@ _GEOMETRY_COMMANDS = {
     '.csv': ('addface', 'addface2', 'cube', 'cylinder'),
     '.b3d': ('face', 'face2', 'cube', 'cylinder'),
 }
-_empty_object_cache = {}
 
 
-def is_empty_object(path):
+def is_empty_object(path, *, cache=None):
     """레일 오브젝트가 아무것도 그리지 않는지 (파일 이름이 null 이거나 csv/b3d 에 면 명령이 없음).
     읽지 못하거나 그 밖의 형식(.x, .obj ...)은 그린다고 본다."""
-    if path in _empty_object_cache:
-        return _empty_object_cache[path]
+    if cache is not None and path in cache:
+        return cache[path]
     import os
     import re
     stem, ext = os.path.splitext(os.path.basename(path.replace('\\', '/')))
@@ -86,11 +85,12 @@ def is_empty_object(path):
             empty = not any(re.match(r'\s*(' + '|'.join(commands) + r')\b', line) for line in text.splitlines())
         except OSError:
             empty = False
-    _empty_object_cache[path] = empty
+    if cache is not None:
+        cache[path] = empty
     return empty
 
 
-def rail_drawn(data, block, rail_key):
+def rail_drawn(data, block, rail_key, *, cache=None):
     """이 블록에서 레일 오브젝트가 무언가를 그리는지 (RailType 이 빈 오브젝트면 0). 모르면 1"""
     types = block.RailType
     if rail_key >= len(types):
@@ -101,4 +101,4 @@ def rail_drawn(data, block, rail_key):
     path = objs[0] if isinstance(objs, (list, tuple)) else getattr(objs, 'path', None)
     if not isinstance(path, str):
         return 1
-    return 0 if is_empty_object(path) else 1
+    return 0 if is_empty_object(path, cache=cache) else 1

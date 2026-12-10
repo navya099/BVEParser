@@ -91,3 +91,7 @@
 - Optional alignment_detail.dxf and profile.dxf; default 12 outputs preserved.
 - Added detail options, GUI checkbox, CLI flag, and R5 regression tests.
 - 46 tests passed; 72/72 R4 comparisons matched. See EXPORTER_REFACTOR_R5.md.
+
+## R6-A — R6-1 / R6-2
+- Fixed stale rail-object cache across extractions; horizontal LandXML lengths, bearings and arc geometry corrected. UTC header metadata added.
+- 54 tests passed; 78 unchanged outputs and 6 validated intentional XML changes across six R5 comparisons. See EXPORTER_REFACTOR_R6_A.md. R6 final release remains pending.

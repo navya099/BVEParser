@@ -15,6 +15,7 @@ class RouteDataExtractor:
         self.data = data
         self.elements = current_route.Tracks[0].Elements
         self._positions = {}
+        self._empty_object_cache = {}
         self.structure_extractor = StructureExtractor(current_route, data, world_position)
 
     def _xyz(self, index, element):
@@ -54,6 +55,7 @@ class RouteDataExtractor:
 
     def extract_legacy(self):
         self._positions.clear()
+        self._empty_object_cache.clear()
         snapshot = RouteExportData()
         self._collect_blocks(snapshot, structures=False, legacy=True)
         return snapshot
@@ -62,6 +64,7 @@ class RouteDataExtractor:
         # Context belongs to one extraction. Reusing this object must not reuse
         # coordinates if the underlying parsed route was subsequently changed.
         self._positions.clear()
+        self._empty_object_cache.clear()
         records = self._track_view()
         snapshot = RouteExportData(alignments=records)
         self._collect_blocks(snapshot, structures=True, legacy=True)
@@ -111,7 +114,7 @@ class RouteDataExtractor:
                 out = pos + Vector3(dir_z * ex, ey, -dir_x * ex)
             xyz = (x, y, z) if rail_key == 0 else to_export_xyz(out)
             snapshot.rails.append(RailRecord(starting_distance, rail_key, *xyz,
-                                             visible, rail_drawn(data, block, rail_key)))
+                                             visible, rail_drawn(data, block, rail_key, cache=self._empty_object_cache)))
             if rail_key in block.RailFreeObj:
                 for record, path in self.structure_extractor.free_objects(block, n, starting_distance, rail_key, rail_elem):
                     snapshot.free_objects.append(record)

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from output_compare import comparable_bytes
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
@@ -121,7 +122,7 @@ raise SystemExit(main_cui.main(sys.argv[1:]))'''
             exercise(str(self.route), str(out), '추출 성공')
             a = self.check_outputs(self.out); b = self.check_outputs(out)
             for name in FILES - {'alignment.dxf'}:
-                self.assertEqual((self.out/name).read_bytes(), (out/name).read_bytes(), name)
+                self.assertEqual(comparable_bytes(self.out/name), comparable_bytes(out/name), name)
             # DXF headers contain timestamps and unique IDs, compare model geometry.
             def geometry(doc):
                 m = doc.modelspace()

@@ -1,7 +1,5 @@
 import math
 
-from ezdxf.math import chord_length
-
 from utils.curve_direction import CurveDirection
 import numpy as np
 

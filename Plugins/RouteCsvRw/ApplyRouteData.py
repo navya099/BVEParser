@@ -9,52 +9,6 @@ from OpenBveApi.Routes.TrackElement import TrackElement
 
 import math
 import numpy as np
-from tqdm import tqdm
-
-from utils.util import Util
-
-# 오브젝트 파일에 면(face)을 만드는 명령이 하나도 없으면 빈 오브젝트 (null.csv 등)
-_GEOMETRY_COMMANDS = {
-    '.csv': ('addface', 'addface2', 'cube', 'cylinder'),
-    '.b3d': ('face', 'face2', 'cube', 'cylinder'),
-}
-_empty_object_cache = {}
-
-
-def is_empty_object(path):
-    """레일 오브젝트가 아무것도 그리지 않는지 (파일 이름이 null 이거나 csv/b3d 에 면 명령이 없음).
-    읽지 못하거나 그 밖의 형식(.x, .obj ...)은 그린다고 본다."""
-    if path in _empty_object_cache:
-        return _empty_object_cache[path]
-    import os
-    import re
-    stem, ext = os.path.splitext(os.path.basename(path.replace('\\', '/')))
-    empty = stem.lower() == 'null'
-    commands = _GEOMETRY_COMMANDS.get(ext.lower())
-    if not empty and commands is not None:
-        try:
-            with open(path, 'rb') as f:
-                text = f.read().decode('utf-8', errors='ignore').lower()
-            empty = not any(re.match(r'\s*(' + '|'.join(commands) + r')\b', line) for line in text.splitlines())
-        except OSError:
-            empty = False
-    _empty_object_cache[path] = empty
-    return empty
-
-
-def rail_drawn(data, block, rail_key):
-    """이 블록에서 레일 오브젝트가 무언가를 그리는지 (RailType 이 빈 오브젝트면 0). 모르면 1"""
-    types = block.RailType
-    if rail_key >= len(types):
-        return 1
-    objs = data.Structure.RailObjects.get(types[rail_key]) if data.Structure.RailObjects else None
-    if not objs:
-        return 1
-    path = objs[0] if isinstance(objs, (list, tuple)) else getattr(objs, 'path', None)
-    if not isinstance(path, str):
-        return 1
-    return 0 if is_empty_object(path) else 1
-
 
 class Parser8:
     def __init__(self):
@@ -117,17 +71,6 @@ class Parser8:
         progress_factor = 1.0 if len(data.Blocks) - data.FirstUsedBlock == 0 else 1.0 / (
                 len(data.Blocks) - data.FirstUsedBlock)
 
-        # initial list
-        # list to store x and z values
-        rail_info = []
-        form_info = []      # 승강장 (.Form): 측점, 레일1, 레일2(또는 L/R), 지붕, 승강장 구조 인덱스
-        stacoordinates = []
-        freeobjcoordinates = []
-        bvedatas = []
-        curve_info = []
-        pitch_info = []
-        coordinates= []
-        bvedatas.append(f'측점,X,Y,Z,Bearing,Radius,Cant,Pitch,height')
         for i in range(data.FirstUsedBlock, len(data.Blocks)):
             self.Plugin.CurrentProgress = 0.6667 + (i - data.FirstUsedBlock) * progress_factor
             if (i & 15) == 0:
@@ -151,8 +94,6 @@ class Parser8:
             self.CurrentRoute.Tracks[0].Elements[n] = world_track_element
             self.CurrentRoute.Tracks[0].Elements[n].WorldPosition = Vector3(position.x, position.y, position.z)
 
-            coordinates.append(f'{position.x}, {position.z}, {position.y}')
-
             self.CurrentRoute.Tracks[0].Elements[n].WorldDirection = Vector3.get_vector3(direction,
                                                                                          data.Blocks[i].Pitch)
             self.CurrentRoute.Tracks[0].Elements[n].WorldSide = Vector3(direction.y, 0.0, -direction.x)
@@ -160,20 +101,9 @@ class Parser8:
                 Vector3.cross(self.CurrentRoute.Tracks[0].Elements[n].WorldDirection,
                               self.CurrentRoute.Tracks[0].Elements[n].WorldSide)
             self.CurrentRoute.Tracks[0].Elements[n].StartingTrackPosition = starting_distance
-            # station
-            if data.Blocks[i].Station >= 0:
-                # station
-                s = data.Blocks[i].Station
-                t = self.CurrentRoute.Stations[s].Name
-                stacoordinates.append(f'{starting_distance},{position.x},{position.z},{t}')
 
             # Pitch
             self.CurrentRoute.Tracks[0].Elements[n].Pitch = data.Blocks[i].Pitch
-            extrac_pitch = data.Blocks[i].Pitch
-            pitch_info.append(f"{starting_distance},{extrac_pitch}")
-
-            # height txt
-            extrac_height = data.Blocks[i].Height
 
             # curves
             a = 0.0
@@ -208,22 +138,7 @@ class Parser8:
             GroundTransformation = Transformation(TrackYaw, 0.0, 0.0)
             TrackTransformation = Transformation(TrackYaw, TrackPitch, 0.0)
 
-            extract_radius = world_track_element.CurveRadius
-            extract_cant = world_track_element.CurveCant
-            extract_bearing = math.atan2(direction.y, direction.x)
-            curve_info.append(f"{starting_distance},{extract_radius},{extract_cant}")
-            #선형데이터 수집 후 저장
-            bvedata = f'{starting_distance},{position.x},{position.z},{position.y},{extract_bearing},{extract_radius},{extract_cant},{extrac_pitch},{extrac_height}'
-            bvedatas.append(bvedata)
-            # 수정 코드 (Form 객체 직접 순회)
-            for f in getattr(data.Blocks[i], 'Forms', None) or []:
-                r1 = f.primary_rail
-                r2 = f.secondary_rail
-                roof = f.roof_type
-                form = f.form_type
-                form_info.append(f"{starting_distance},{r1},{r2},{roof},{form}")
             # rail-aligned objects
-
             for railInBlock in range(len(data.Blocks[i].Rails)):
                 railKey = list(data.Blocks[i].Rails.keys())[railInBlock]
                 if railKey > 0 and not data.Blocks[i].Rails[railKey].RailStarted and not \
@@ -313,7 +228,7 @@ class Parser8:
                         planar = 0.0
                         updown = 0.0
                         RailTransformation = Transformation(TrackTransformation, 0.0, 0.0, 0.0)
-                    self.CurrentRoute.Tracks[railKey].Elements[n].StartingTrackPosition = starting_distance;
+                    self.CurrentRoute.Tracks[railKey].Elements[n].StartingTrackPosition = starting_distance
                     self.CurrentRoute.Tracks[railKey].Elements[n].WorldPosition = pos
                     self.CurrentRoute.Tracks[railKey].Elements[n].WorldDirection = RailTransformation.Z
                     self.CurrentRoute.Tracks[railKey].Elements[n].WorldSide = RailTransformation.X
@@ -323,48 +238,6 @@ class Parser8:
                         railKey].AdhesionMultiplier
                     self.CurrentRoute.Tracks[railKey].Elements[n].IsDriveable = data.Blocks[i].Rails[railKey].IsDriveable
 
-                    # extract key
-                    # visible: 이 블록에서 레일이 그려지는지(RailStarted). RailEnd 이후에도 레일 항목과
-                    # 마지막 오프셋이 다음 블록으로 복사되므로 좌표만으로는 표시 여부를 알 수 없다.
-                    visible = 1 if data.Blocks[i].Rails[railKey].RailStarted else 0
-                    # 좌표: 그려지는 블록은 RailStart(이 블록 구간의 시작점). 그려지지 않는 블록은 RailEnd —
-                    # .RailEnd 블록에서 RailEnd 가 직전 구간의 끝점(.RailEnd x;y)이고 RailStart 에는 이전 값이 남아 있다.
-                    # (이전: 항상 RailStart 라서 .RailEnd 로 위치를 바꾸며 끝나는 레일(건넘선 등)의 끝점이 틀렸음)
-                    out = pos
-                    if railKey > 0 and not visible:
-                        ex = data.Blocks[i].Rails[railKey].RailEnd.x
-                        ey = data.Blocks[i].Rails[railKey].RailEnd.y
-                        out = position + Vector3(direction.y * ex, ey, -direction.x * ex)
-                    rail_info.append((starting_distance, railKey, out.x, out.z, out.y, visible,
-                                      rail_drawn(data, data.Blocks[i], railKey)))
-                if railKey == 0:
-                    # 본선(레일 0)도 기록: 본선이 빈 레일(null)인 구간 = 보이지 않는 기준선 (DeCATSBVE 가 선로에서 뺌)
-                    rail_info.append((starting_distance, 0, position.x, position.z, position.y, 1,
-                                      rail_drawn(data, data.Blocks[i], 0)))
-                if not preview_only:
-                    # free objects
-                    if railKey in data.Blocks[i].RailFreeObj:
-                        for free_obj in data.Blocks[i].RailFreeObj[railKey]:
-                            # Create rail-aligned object
-                            worldposition, obj_path = free_obj.CreateRailAligned(
-                                data.Structure.FreeObjects,
-                                pos.clone(),
-                                RailTransformation,
-                                starting_distance,
-                                ending_distance
-                            )
-
-                            # Extract name from file path
-                            from pathlib import Path
-                            name = Path(obj_path).name.rsplit('.', 1)[0]
-
-                            # Prepare output line
-                            track_pos = free_obj.TrackPosition
-                            obj_type = free_obj.Type
-                            coord_line = f"{track_pos},{railKey},{obj_type},{name},{worldposition.x},{worldposition.z},{worldposition.y}"
-
-                            freeobjcoordinates.append(coord_line)
-
             # finalize block
             position.x += direction.x * c
             position.y += h
@@ -372,19 +245,5 @@ class Parser8:
 
             if a != 0.0:
                 direction.rotate(math.cos(-a), math.sin(-a))
-
-        # Write x and z values to a TXT file
-
-        # 열: 측점, 레일, x, y(평면), z(높이), visible(RailStarted), drawn(레일 오브젝트가 무언가를 그림 — null 이면 0)
-        rail_info.sort(key=lambda r: (r[0], r[1]))
-        rail_info = [f"{s},{rk},{x},{z},{y},{v},{d}" for s, rk, x, z, y, v, d in rail_info]
-        Util.write_all_lines(r"c:\temp\rail_info.txt", rail_info)
-        Util.write_all_lines(r"c:\temp\form_info.txt", form_info)
-        Util.write_all_lines(r"c:\temp\curve_info.txt", curve_info)
-        Util.write_all_lines(r"c:\temp\pitch_info.txt", pitch_info)
-        Util.write_all_lines(r"c:\temp\bve_coordinates.txt", coordinates)
-        Util.write_all_lines(r"c:\temp\bve_stationcoordinates.txt", stacoordinates)
-        Util.write_all_lines(r"c:\temp\bve_freeobjcoordinates.txt", freeobjcoordinates)
-        Util.write_all_lines(r"c:\temp\bve_alignment.txt", bvedatas)
 
         return data

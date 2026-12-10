@@ -2,11 +2,16 @@ import os
 import csv
 import json
 from dataclasses import asdict
+import math
+import copy
 
+from OpenBveApi.Math.Vectors.Vector3 import Vector3
+from OpenBveApi.World.Transformations import Transformation
 from Plugins.RouteCsvRw.RouteData import RouteData
 from RouteManager2.CurrentRoute import CurrentRoute
+from utils.util import Util
 from .dxf_exporter import DXFManger
-from .helper import calculate_world_position, get_object_name
+from .helper import calculate_world_position, get_object_name, rail_drawn
 from .landxml_exporter import LandXMLExporter
 from .schemas import AlignmentRecord, StructureRecord
 
@@ -27,6 +32,7 @@ class BVEExporter:
             structures = self.extract_structure(data, current_route)
 
             # 파일 덤프 실행
+            self.export_route_data(current_route, data)
             self._save_csv(alignments, "alignment.csv")
             self._save_json(structures, "structures.json")
             #LANDXML 추출
@@ -50,7 +56,7 @@ class BVEExporter:
         track.elements =element 리스트
         element[i].StartingTrackPosition = i * 25
         """
-        import copy
+
         elements = copy.deepcopy(current_route.Tracks[0].Elements) # 안전하게 복사
         last_station = -1.0  # 이전 측점 기록용 변수
         for elem in elements:
@@ -149,3 +155,130 @@ class BVEExporter:
         data_list = [asdict(r) for r in records]
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data_list, f, ensure_ascii=False, indent=4)
+
+
+    def export_route_data(self, current_route, data, output_dir: str = r"c:\temp"):
+        """
+        원본 apply_route_data() 실행 완료 후,
+        current_route와 data 객체에서 선형/레일/시설물 데이터를 추출하여 저장합니다.
+        """
+        os.makedirs(output_dir, exist_ok=True)
+
+        rail_info = []
+        form_info = []
+        stacoordinates = []
+        freeobjcoordinates = []
+        bvedatas = ["측점,X,Y,Z,Bearing,Radius,Cant,Pitch,height"]
+        curve_info = []
+        pitch_info = []
+        coordinates = []
+
+        first_block = max(0, data.FirstUsedBlock)
+        track0_elements = current_route.Tracks[0].Elements
+
+        for i in range(first_block, len(data.Blocks)):
+            n = i - first_block
+            if n >= len(track0_elements):
+                break
+
+            block = data.Blocks[i]
+            elem0 = track0_elements[n]
+            pos = elem0.WorldPosition
+            starting_distance = i * data.BlockInterval
+            ending_distance = starting_distance + data.BlockInterval
+
+            # 1. 기본 좌표 / 구배 / 곡선 / 선형 데이터
+            coordinates.append(f"{pos.x}, {pos.z}, {pos.y}")
+            pitch_info.append(f"{starting_distance},{block.Pitch}")
+            curve_info.append(f"{starting_distance},{elem0.CurveRadius},{elem0.CurveCant}")
+
+            # WorldDirection에서 평면 방향(dx, dz) 추출
+            dir_x = elem0.WorldDirection.x
+            dir_z = elem0.WorldDirection.z
+            dir_len = math.hypot(dir_x, dir_z)
+            if dir_len > 0:
+                dir_x /= dir_len
+                dir_z /= dir_len
+            bearing = math.atan2(dir_z, dir_x)
+
+            bvedatas.append(
+                f"{starting_distance},{pos.x},{pos.z},{pos.y},"
+                f"{bearing},{elem0.CurveRadius},{elem0.CurveCant},{block.Pitch},{block.Height}"
+            )
+
+            # 2. 역 좌표
+            if block.Station >= 0:
+                station_name = current_route.Stations[block.Station].Name
+                stacoordinates.append(f"{starting_distance},{pos.x},{pos.z},{station_name}")
+
+            # 3. 승강장 (.Form)
+            for r1, r2, roof, form in getattr(block, "Forms", None) or []:
+                form_info.append(f"{starting_distance},{r1},{r2},{roof},{form}")
+
+            # 4. 레일별 정보 및 FreeObj
+            for rail_key, rail in block.Rails.items():
+                if rail_key == 0:
+                    rail_pos = pos
+                    rail_info.append((
+                        starting_distance, 0, pos.x, pos.z, pos.y, 1,
+                        rail_drawn(data, block, 0)
+                    ))
+                    rail_trans = Transformation()
+                    rail_trans.X = elem0.WorldSide
+                    rail_trans.Y = elem0.WorldUp
+                    rail_trans.Z = elem0.WorldDirection
+                else:
+                    rail_elem = current_route.Tracks[rail_key].Elements[n]
+                    rail_pos = rail_elem.WorldPosition
+                    visible = 1 if rail.RailStarted else 0
+
+                    if visible:
+                        out = rail_pos
+                    else:
+                        ex = rail.RailEnd.x
+                        ey = rail.RailEnd.y
+                        out = pos + Vector3(dir_z * ex, ey, -dir_x * ex)
+
+                    rail_info.append((
+                        starting_distance, rail_key, out.x, out.z, out.y, visible,
+                        rail_drawn(data, block, rail_key)
+                    ))
+                    rail_trans = Transformation()
+                    rail_trans.X = rail_elem.WorldSide
+                    rail_trans.Y = rail_elem.WorldUp
+                    rail_trans.Z = rail_elem.WorldDirection
+
+                # 5. FreeObj 좌표 재계산
+                if rail_key in block.RailFreeObj:
+                    for free_obj in block.RailFreeObj[rail_key]:
+                        worldposition, obj_path = free_obj.CreateRailAligned(
+                            data.Structure.FreeObjects,
+                            rail_pos.clone(),
+                            rail_trans,
+                            starting_distance,
+                            ending_distance,
+                        )
+                        from pathlib import Path
+                        name = Path(obj_path).name.rsplit(".", 1)[0]
+                        freeobjcoordinates.append(
+                            f"{free_obj.TrackPosition},{rail_key},{free_obj.Type},{name},"
+                            f"{worldposition.x},{worldposition.z},{worldposition.y}"
+                        )
+
+        # 6. 파일 저장
+        rail_info.sort(key=lambda r: (r[0], r[1]))
+        rail_lines = [f"{s},{rk},{x},{z},{y},{v},{d}" for s, rk, x, z, y, v, d in rail_info]
+
+        files = {
+            "rail_info.txt": rail_lines,
+            "form_info.txt": form_info,
+            "curve_info.txt": curve_info,
+            "pitch_info.txt": pitch_info,
+            "bve_coordinates.txt": coordinates,
+            "bve_stationcoordinates.txt": stacoordinates,
+            "bve_freeobjcoordinates.txt": freeobjcoordinates,
+            "bve_alignment.txt": bvedatas,
+        }
+
+        for fname, lines in files.items():
+            Util.write_all_lines(os.path.join(output_dir, fname), lines)

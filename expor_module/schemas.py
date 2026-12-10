@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 @dataclass
 class AlignmentRecord:
@@ -58,3 +58,73 @@ class StructureRecord:
     x: float
     y: float
     z: float                  # 오브젝트 최종 좌표
+
+
+@dataclass(frozen=True)
+class BlockRecord:
+    """Legacy TXT block view; station and pitch come from RouteData."""
+    starting_distance: float
+    x: float
+    y: float
+    z: float
+    bearing: float
+    radius: float
+    cant: float
+    pitch: float
+    height: float
+
+
+@dataclass(frozen=True)
+class RailRecord:
+    starting_distance: float
+    rail_key: int
+    x: float
+    y: float
+    z: float
+    visible: int
+    drawn: int
+
+
+@dataclass(frozen=True)
+class StationRecord:
+    starting_distance: float
+    x: float
+    y: float
+    name: str
+
+
+@dataclass(frozen=True)
+class FormRecord:
+    starting_distance: float
+    primary_rail: int
+    secondary_rail: int
+    roof_type: int
+    form_type: int
+
+
+@dataclass(frozen=True)
+class FreeObjectRecord:
+    track_position: float
+    rail_key: int
+    object_type: int
+    name: str
+    x: float
+    y: float
+    z: float
+
+
+@dataclass
+class RouteExportData:
+    """One in-memory snapshot for all writers; no parser or file handles.
+
+    alignments: track-element view (CSV/DXF/LandXML).
+    blocks: historical block view (TXT), deliberately not derived from
+    alignments because FirstUsedBlock, padding and pitch semantics differ.
+    """
+    alignments: list[AlignmentRecord] = field(default_factory=list)
+    structures: list[StructureRecord] = field(default_factory=list)
+    blocks: list[BlockRecord] = field(default_factory=list)
+    rails: list[RailRecord] = field(default_factory=list)
+    stations: list[StationRecord] = field(default_factory=list)
+    forms: list[FormRecord] = field(default_factory=list)
+    free_objects: list[FreeObjectRecord] = field(default_factory=list)

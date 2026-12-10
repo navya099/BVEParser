@@ -11,7 +11,7 @@ import math
 import numpy as np
 from tqdm import tqdm
 
-from uitl import Util
+from utils.util import Util
 
 # 오브젝트 파일에 면(face)을 만드는 명령이 하나도 없으면 빈 오브젝트 (null.csv 등)
 _GEOMETRY_COMMANDS = {
@@ -215,7 +215,12 @@ class Parser8:
             #선형데이터 수집 후 저장
             bvedata = f'{starting_distance},{position.x},{position.z},{position.y},{extract_bearing},{extract_radius},{extract_cant},{extrac_pitch},{extrac_height}'
             bvedatas.append(bvedata)
-            for r1, r2, roof, form in getattr(data.Blocks[i], 'Forms', None) or []:
+            # 수정 코드 (Form 객체 직접 순회)
+            for f in getattr(data.Blocks[i], 'Forms', None) or []:
+                r1 = f.primary_rail
+                r2 = f.secondary_rail
+                roof = f.roof_type
+                form = f.form_type
                 form_info.append(f"{starting_distance},{r1},{r2},{roof},{form}")
             # rail-aligned objects
 

@@ -1,33 +1,35 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 from loggermodule import logger
 from LoadingR import Loading
+
 
 class Program(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BVE Parser for Python")
         self.geometry("500x200")
-
+        self.loading = None
         self.new_task_button = tk.Button(self, text="파일 열기", command=self.file_open)
         self.new_task_button.pack(pady=10)
-
         self.exit_button = tk.Button(self, text="종료", command=self.close_application)
         self.exit_button.pack(pady=10)
-
-        self.progress = ttk.Progressbar(self, orient="horizontal", length=400, mode="determinate")
+        self.progress = ttk.Progressbar(self, orient="horizontal", length=400,
+                                        mode="determinate", maximum=100)
         self.progress.pack(pady=5)
-
-        self.status = tk.Label(self, text="대기 중...")
+        self.status = tk.Label(self, text="대기 중...", wraplength=460)
         self.status.pack()
-
+        self.protocol("WM_DELETE_WINDOW", self.close_application)
         logger.info('MainWindow 초기화 완료')
 
     def file_open(self):
-        self.new_task_button.config(state="disabled")
-        loading = Loading(self.progress, self.status, self.new_task_button)
-        loading.run()
+        if self.loading is not None and self.loading.busy:
+            return
+        self.loading = Loading(self.progress, self.status, self.new_task_button)
+        self.loading.run()
 
     def close_application(self):
-        self.quit()
+        if self.loading is not None and self.loading.busy:
+            messagebox.showinfo("작업 진행 중", "작업이 끝난 뒤 종료해 주세요.", parent=self)
+            return
         self.destroy()

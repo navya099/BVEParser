@@ -1,22 +1,63 @@
+"""Console entry point: load and export without Tkinter."""
+import argparse
 from RouteLoader import RouteLoader
 
+
 def console_progress(percent):
-    print(f"\r진행률: {percent}%", end="", flush=True)
+    print(f"\r진행률: {percent:3d}%", end="", flush=True)
 
-def main():
-    path = input("루트 파일 경로를 입력하세요: ").strip()
-    if not path:
-        print("파일이 선택되지 않았습니다.")
-        return
 
-    loader = RouteLoader(path)
-    success, error = loader.load(progress_callback=console_progress)
-    print()  # 다음 줄로 이동
+def clean_path(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        return value[1:-1]
+    return value
 
-    if success:
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="BVE Parser - CUI")
+    parser.add_argument("route", nargs="?", help="루트 CSV/RW 파일 경로")
+    parser.add_argument("-o", "--output", help="데이터 저장 폴더")
+    parser.add_argument("--load-only", action="store_true", help="추출 없이 파싱만 실행")
+    args = parser.parse_args(argv)
+    if args.load_only and args.output is not None:
+        parser.error("--load-only와 --output은 함께 사용할 수 없습니다.")
+    loader = None
+    try:
+        path = clean_path(args.route if args.route is not None else input("루트 파일 경로를 입력하세요: "))
+        if not path:
+            print("파일 선택 취소")
+            return 2
+        loader = RouteLoader(path)
+        success, error = loader.load(progress_callback=console_progress)
+        print()
+        if not success:
+            print(f"루트 로딩 실패: {error}")
+            return 1
         print("루트 로딩 성공!")
-    else:
-        print(f"루트 로딩 실패: {error}")
+        if args.load_only:
+            return 0
+        output_dir = clean_path(args.output if args.output is not None else input("데이터 저장 폴더를 입력하세요: "))
+        if not output_dir:
+            print("저장 취소")
+            return 2
+        print("데이터 추출 중...")
+        success, error = loader.export(output_dir)
+        if not success:
+            print(f"데이터 추출 실패: {error}")
+            return 1
+        print(f"루트 로딩 및 추출 성공!\n저장 경로: {output_dir}")
+        return 0
+    except (KeyboardInterrupt, EOFError):
+        print("\n작업 중단")
+        return 130
+    except Exception as ex:
+        print(f"\n오류: {ex}")
+        return 1
+    finally:
+        if loader is not None:
+            loader.close()
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

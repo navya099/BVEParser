@@ -212,7 +212,11 @@ class BVEExporter:
                 stacoordinates.append(f"{starting_distance},{pos.x},{pos.z},{station_name}")
 
             # 3. 승강장 (.Form)
-            for r1, r2, roof, form in getattr(block, "Forms", None) or []:
+            for f in getattr(data.Blocks[i], 'Forms', None) or []:
+                r1 = f.primary_rail
+                r2 = f.secondary_rail
+                roof = f.roof_type
+                form = f.form_type
                 form_info.append(f"{starting_distance},{r1},{r2},{roof},{form}")
 
             # 4. 레일별 정보 및 FreeObj

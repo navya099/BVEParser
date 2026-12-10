@@ -4,6 +4,18 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-10 — Exporter refactor R1 (Windows validation pending)
+- Centralized BVE coordinate conversion, horizontal direction and rail basis creation; preserved output order and data schemas.
+- Replaced repeated station scans with first-match dictionary indexing and removed read-only deep copy.
+- Unified LandXML point writing; removed repeated DXF profile bounds computation.
+- 8 adapter + 5 integration + 5 helper tests passed; 48/48 output comparisons across four real parser fixtures.
+- Existing wall geometry type mismatch and inactive legacy DXF converter are out of scope.
+
+## - 2026-12-10 — GUI/CUI integration fix (Windows validation pending)
+- Shared route loader and exporter contract; Tk-safe GUI; CLI export and load-only modes.
+- Corrected progress lifecycle, RW comment scan, and headless DXF import.
+- 8 adapter tests and 5 real integration tests passed on Linux/Xvfb.
+
 ##  - 2025-09-21
 -   인터페이스 분리(GUI,CUI)
 - OPENBVE 패키지를 독립 

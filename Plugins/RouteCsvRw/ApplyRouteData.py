@@ -68,7 +68,7 @@ class Parser8:
                 if key not in self.CurrentRoute.Tracks:
                     self.CurrentRoute.Tracks[key] = Track()
         # process blocks
-        progress_factor = 1.0 if len(data.Blocks) - data.FirstUsedBlock == 0 else 1.0 / (
+        progress_factor = 0.3333 if len(data.Blocks) - data.FirstUsedBlock == 0 else 0.3333 / (
                 len(data.Blocks) - data.FirstUsedBlock)
 
         for i in range(data.FirstUsedBlock, len(data.Blocks)):

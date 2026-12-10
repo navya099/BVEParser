@@ -32,11 +32,11 @@ class Parser1:
                         case ';':
                             if level == 0:
                                 lines[i] = lines[i][:j].rstrip()
-                                j = len(lines[i])
+                                break
 
                         case '=':
                             if level == 0:
-                                j = len(lines[i])
+                                break
 
         # parse
         for i in range(len(lines)):

@@ -85,7 +85,7 @@ class RouteLoader:
             else:
                 self.close()
 
-    def export(self, output_dir):
+    def export(self, output_dir, *, dxf_detail=False):
         """Export the loaded route using the original BVEExporter contract."""
         if not self._loaded or self._closed:
             return False, "먼저 루트를 정상적으로 로딩해야 합니다."
@@ -100,7 +100,12 @@ class RouteLoader:
             # Lazy import: parsing-only mode does not require the exporter.
             from expor_module.exporter import BVEExporter
             exporter = BVEExporter(output_dir=output_dir)
-            result = exporter.extract_and_save(route_data, self.current_route)
+            if dxf_detail:
+                from expor_module.writers import DEFAULT_FORMATS
+                result = exporter.extract_and_save(route_data, self.current_route,
+                    formats=(*DEFAULT_FORMATS, "dxf_detail"))
+            else:
+                result = exporter.extract_and_save(route_data, self.current_route)
             return bool(result), None if result else "데이터 추출 실패"
         except Exception as ex:
             logger.exception("데이터 추출 오류")

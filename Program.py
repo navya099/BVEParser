@@ -8,8 +8,11 @@ class Program(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BVE Parser for Python")
-        self.geometry("500x200")
+        self.geometry("500x240")
         self.loading = None
+        self.dxf_detail = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(self, text="상세 평면 및 종단 DXF 추가 출력 (R5)",
+                        variable=self.dxf_detail).pack(pady=5)
         self.new_task_button = tk.Button(self, text="파일 열기", command=self.file_open)
         self.new_task_button.pack(pady=10)
         self.exit_button = tk.Button(self, text="종료", command=self.close_application)
@@ -25,7 +28,8 @@ class Program(tk.Tk):
     def file_open(self):
         if self.loading is not None and self.loading.busy:
             return
-        self.loading = Loading(self.progress, self.status, self.new_task_button)
+        self.loading = Loading(self.progress, self.status, self.new_task_button,
+                               dxf_detail=self.dxf_detail.get())
         self.loading.run()
 
     def close_application(self):

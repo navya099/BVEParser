@@ -86,3 +86,8 @@
 - `🧹 Removed`: 삭제된 기능
 - `📦 Structure`: 내부 구조 리팩토링/변경
 
+
+## R5 — DXF modernization
+- Optional alignment_detail.dxf and profile.dxf; default 12 outputs preserved.
+- Added detail options, GUI checkbox, CLI flag, and R5 regression tests.
+- 46 tests passed; 72/72 R4 comparisons matched. See EXPORTER_REFACTOR_R5.md.

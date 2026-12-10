@@ -19,9 +19,10 @@ def main(argv=None):
     parser.add_argument("route", nargs="?", help="루트 CSV/RW 파일 경로")
     parser.add_argument("-o", "--output", help="데이터 저장 폴더")
     parser.add_argument("--load-only", action="store_true", help="추출 없이 파싱만 실행")
+    parser.add_argument("--dxf-detail", action="store_true", help="상세 평면 및 종단 DXF 추가 출력")
     args = parser.parse_args(argv)
-    if args.load_only and args.output is not None:
-        parser.error("--load-only와 --output은 함께 사용할 수 없습니다.")
+    if args.load_only and (args.output is not None or args.dxf_detail):
+        parser.error("--load-only와 출력 옵션은 함께 사용할 수 없습니다.")
     loader = None
     try:
         path = clean_path(args.route if args.route is not None else input("루트 파일 경로를 입력하세요: "))
@@ -42,7 +43,8 @@ def main(argv=None):
             print("저장 취소")
             return 2
         print("데이터 추출 중...")
-        success, error = loader.export(output_dir)
+        success, error = (loader.export(output_dir, dxf_detail=True)
+                          if args.dxf_detail else loader.export(output_dir))
         if not success:
             print(f"데이터 추출 실패: {error}")
             return 1

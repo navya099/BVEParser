@@ -7,7 +7,7 @@ from .txt_writer import TXTWriter
 from .csv_writer import CSVWriter
 from .json_writer import JSONWriter
 from .landxml_writer import LandXMLWriter
-from .dxf_writer import DXFWriter
+from .dxf_writer import DXFWriter, DXFDetailWriter
 
 _WRITERS = {
     'txt': TXTWriter,
@@ -17,6 +17,7 @@ _WRITERS = {
     'dxf': DXFWriter,
 }
 DEFAULT_FORMATS = tuple(_WRITERS)
+_WRITERS['dxf_detail'] = DXFDetailWriter
 
 
 def select_writers(formats=None):
@@ -35,4 +36,4 @@ def select_writers(formats=None):
         if name not in _WRITERS:
             raise ValueError(f'Unknown export format: {name!r}')
         selected.add(name)
-    return tuple(_WRITERS[name]() for name in DEFAULT_FORMATS if name in selected)
+    return tuple(_WRITERS[name]() for name in _WRITERS if name in selected)

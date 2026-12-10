@@ -26,7 +26,7 @@ class BVEExporter:
     def save(self, snapshot: RouteExportData, *, formats=None):
         """Write the snapshot; defaults to all five R3 output formats.
 
-        Optional formats (txt, csv, json, landxml/xml, dxf) are validated
+        Optional formats (txt, csv, json, landxml/xml, dxf, dxf_detail) are validated
         before any output is written. Existing files are not deleted.
         """
         for writer in select_writers(formats):

@@ -19,7 +19,8 @@ def askdirectory(parent=None):
 
 
 class Loading:
-    def __init__(self, progress_bar, status_label, button_to_disable):
+    def __init__(self, progress_bar, status_label, button_to_disable, *, dxf_detail=False):
+        self.dxf_detail = dxf_detail
         self.progress = progress_bar
         self.status = status_label
         self.button = button_to_disable
@@ -68,7 +69,8 @@ class Loading:
             if not output_dir:
                 outcome = ("cancel", "루트 로딩 완료 / 저장 취소")
                 return
-            success, error = loader.export(output_dir)
+            success, error = (loader.export(output_dir, dxf_detail=True)
+                              if self.dxf_detail else loader.export(output_dir))
             outcome = ("success", "루트 로딩 및 추출 성공!") if success else (
                 "error", f"데이터 추출 실패: {error}")
         except Exception as ex:

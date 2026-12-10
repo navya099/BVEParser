@@ -1,19 +1,14 @@
 """Compatibility facade: orchestrate extraction and existing output formats."""
 import os
-import csv
-import json
 import tempfile
-from dataclasses import asdict
 from pathlib import Path
 
 from Plugins.RouteCsvRw.RouteData import RouteData
 from RouteManager2.CurrentRoute import CurrentRoute
-from .dxf_exporter import DXFManger
 from .helper import calculate_world_position
-from .landxml_exporter import LandXMLExporter
 from .extractor import RouteDataExtractor
 from .schemas import RouteExportData
-from .legacy_writer import write_legacy_files
+from .writers import CSVWriter, JSONWriter, TXTWriter, select_writers
 
 
 class BVEExporter:
@@ -28,18 +23,22 @@ class BVEExporter:
         return RouteDataExtractor(current_route, data,
                                   world_position=calculate_world_position).extract()
 
-    def save(self, snapshot: RouteExportData):
-        """Serialize a snapshot without re-reading parser data; writers retain format-specific geometry."""
-        write_legacy_files(snapshot, self.output_dir)
-        self._save_csv(snapshot.alignments, "alignment.csv")
-        self._save_json(snapshot.structures, "structures.json")
-        LandXMLExporter.extract_and_save(snapshot.alignments, self.output_dir)
-        DXFManger().create_dxf(snapshot.alignments, output_dir=self.output_dir,
-                               filename="alignment.dxf")
+    def save(self, snapshot: RouteExportData, *, formats=None):
+        """Write the snapshot; defaults to all five R3 output formats.
 
-    def extract_and_save(self, data: RouteData, current_route: CurrentRoute) -> bool:
+        Optional formats (txt, csv, json, landxml/xml, dxf) are validated
+        before any output is written. Existing files are not deleted.
+        """
+        for writer in select_writers(formats):
+            writer.write(snapshot, self.output_dir)
+
+    def extract_and_save(self, data: RouteData, current_route: CurrentRoute, *, formats=None) -> bool:
         try:
-            self.save(self.extract(data, current_route))
+            snapshot = self.extract(data, current_route)
+            if formats is None:
+                self.save(snapshot)
+            else:
+                self.save(snapshot, formats=formats)
             print(f"데이터 추출 완료! 저장 위치: {self.output_dir}")
             return True
         except Exception as e:
@@ -56,21 +55,12 @@ class BVEExporter:
     def export_route_data(self, current_route, data):
         """Legacy API: write only the eight original TXT files."""
         snapshot = RouteDataExtractor(current_route, data).extract_legacy()
-        write_legacy_files(snapshot, self.output_dir)
+        TXTWriter().write(snapshot, self.output_dir)
 
     def _save_csv(self, records, filename):
-        if not records:
-            return
-        path = os.path.join(self.output_dir, filename)
-        fields = list(asdict(records[0]).keys())
-        with open(path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=fields)
-            writer.writeheader()
-            for r in records:
-                writer.writerow(asdict(r))
+        """Compatibility shim for older callers."""
+        CSVWriter.write_records(records, self.output_dir, filename)
 
     def _save_json(self, records, filename):
-        path = os.path.join(self.output_dir, filename)
-        data_list = [asdict(r) for r in records]
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data_list, f, ensure_ascii=False, indent=4)
+        """Compatibility shim for older callers."""
+        JSONWriter.write_records(records, self.output_dir, filename)

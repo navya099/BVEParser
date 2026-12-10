@@ -4,6 +4,13 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-10 — Exporter refactor R4 (Windows validation pending)
+- R3 user confirmed normal operation; baseline frozen.
+- Independent TXT/CSV/JSON/DXF/LandXML snapshot writers with common interface and optional Python API format selection.
+- Preserve default output ordering, legacy methods, parser and geometry engines; defer DXF dependency import.
+- 39 automated tests passed (32 existing + 7 new); 72/72 R3 output comparisons matched (66 byte-identical, 6 DXF geometry comparisons).
+- Windows real-route validation and DXF modernization remain pending.
+
 ## - 2026-12-10 — Exporter refactor R3 (Windows validation pending)
 - R2 user confirmed normal operation; baseline frozen.
 - Correct rail-relative object insertion positions, add shared StructureExtractor and JSON categories for rail-aligned FreeObj, Dike, Pole, Form/Roof edges.

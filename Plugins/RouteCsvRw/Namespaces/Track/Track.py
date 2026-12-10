@@ -1,24 +1,42 @@
+import sys
+
 from OpenBveApi.Runtime.Route.Station import StationStopMode, StationType
 from Plugins.RouteCsvRw.Functions import Parser4
 from Plugins.RouteCsvRw.Namespaces.Track.TrackCommands import TrackCommand
 from Plugins.RouteCsvRw.RouteData import RouteData
 from Plugins.RouteCsvRw.Structures.Expression import Expression
 from OpenBveApi.Math.Math import NumberFormats
+from Plugins.RouteCsvRw.Structures.Route.Crack import Crack
 from Plugins.RouteCsvRw.Structures.Route.FreeObject import FreeObj
 from Plugins.RouteCsvRw.Structures.Route.Pole import Pole
 from Plugins.RouteCsvRw.Structures.Route.RailCycle import RailCycle
 from Plugins.RouteCsvRw.Structures.Route.StationStop import Stop
-from Plugins.RouteCsvRw.Structures.Direction import Direction
+from Plugins.RouteCsvRw.Structures.Direction import Direction, Parser9
 from Plugins.RouteCsvRw.Structures.Route.Rail import Rail
+from Plugins.RouteCsvRw.Structures.Route.WallDike import WallDike
+from Plugins.RouteCsvRw.Structures.Signals.Signal import Signal
+from Plugins.RouteCsvRw.Structures.Signals.Transponder import Transponder
+from Plugins.RouteCsvRw.Structures.Trains.Brightness import Brightness
+from Plugins.RouteCsvRw.Structures.Trains.DestinationEvent import DestinationEvent
+from Plugins.RouteCsvRw.Structures.Trains.Limit import Limit
 from Plugins.RouteCsvRw.Structures.Trains.StopRequest import StopRequest
 from RouteManager2.SignalManager.SafetySystems import SafetySystem
+from RouteManager2.SignalManager.SectionTypes import SectionType
+from RouteManager2.SignalManager.SignalObject import SignalObject
 from RouteManager2.Stations.RouteStation import RouteStation
 from OpenBveApi.System.Path import Path
+from OpenBveApi.Colors.Color24 import Color24
+from Plugins.RouteCsvRw.Structures.Signals.Section import Section
+from OpenBveApi.Math.Vectors.Vector2 import Vector2
+from RouteManager2.Events.TransponderTypes import TransponderTypes
+from Plugins.RouteCsvRw.Structures.Route.Form import Form
+from OpenBveApi.Routes.StaticBackground import StaticBackground
 
 import math
 import numpy as np
 import os
 
+from RouteManager2.Tracks.BufferStop import BufferStop
 from loggermodule import logger
 
 
@@ -31,7 +49,7 @@ class Parser7:
         self.DepartureSignalUsed: bool = False
 
     def parse_track_command(self, command: TrackCommand, arguments: list[str], filename: str,
-                            unit_of_lngth: list[float], expression: Expression, data: RouteData, block_index: int,
+                            unit_of_length: list[float], expression: Expression, data: RouteData, block_index: int,
                             preview_only: bool, is_rw: bool, rail_index: int = 0) -> RouteData:
         match command:
             case TrackCommand.RailStart | TrackCommand.Rail:
@@ -71,7 +89,7 @@ class Parser7:
                 if len(arguments) >= 2:
                     if len(arguments[1]) > 0:
                         success, current_rail.RailStart.x = NumberFormats.try_parse_double_vb6(
-                            arguments[1], unit_of_lngth
+                            arguments[1], unit_of_length
                         )
                         if not success:
                             logger.error(
@@ -84,7 +102,7 @@ class Parser7:
                 if len(arguments) >= 3:
                     if len(arguments[2]) > 0:
                         success, current_rail.RailStart.y = NumberFormats.try_parse_double_vb6(
-                            arguments[2], unit_of_lngth
+                            arguments[2], unit_of_length
                         )
                         if not success:
                             logger.error(
@@ -164,14 +182,14 @@ class Parser7:
                 current_rail.IsDriveable = False
 
                 if len(arguments) >= 2 and len(arguments[1]) > 0:
-                    success, current_rail.RailEnd.x = NumberFormats.try_parse_double_vb6(arguments[1], unit_of_lngth)
+                    success, current_rail.RailEnd.x = NumberFormats.try_parse_double_vb6(arguments[1], unit_of_length)
                     if not success:
                         logger.error(f'X is invalid in {command} at line {expression.Line} , column {expression.Column}'
                                      f'in file {expression.File}')
                         current_rail.RailEnd.x = 0.0
 
                 if len(arguments) >= 3 and len(arguments[2]) > 0:
-                    success, current_rail.RailEnd.y = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_lngth)
+                    success, current_rail.RailEnd.y = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_length)
                     if not success:
                         logger.error(f'Y is invalid in {command} at line {expression.Line} , column {expression.Column}'
                                      f'in file {expression.File}')
@@ -237,7 +255,20 @@ class Parser7:
                                 data.Blocks[block_index].RailCycles[idx].RailCycleIndex = -1
 
             case TrackCommand.Accuracy:
-                pass
+                acc = 2.0
+                if len(arguments) >= 1 and len(arguments[0]) > 0:
+                    success, acc = NumberFormats.try_parse_double_vb6(arguments[0])
+                    if not success:
+                        logger.error(f'Value is invalid in {command} at line '
+                                     f'{expression.Line} , column {expression.Column}'
+                                     f' in file {expression.File}')
+                        acc = 2.0
+                    if acc < 0.0:
+                        acc = 0.0
+                    elif acc > 4.0:
+                        acc = 4.0
+                    data.Blocks[block_index].Rails[0].Accuracy = acc
+
             case TrackCommand.Pitch:
                 p = 0.0
                 if len(arguments) >= 1 and len(arguments[0]) > 0:
@@ -277,43 +308,920 @@ class Parser7:
                 data.Blocks[block_index].CurrentTrackState.CurveCantTangent = 0.0
 
             case TrackCommand.Turn:
-                pass
+                data.TurnUsed = True
+                s = 0.0
+                if len(arguments) >= 1 and len(arguments[0]) > 0:
+                    success, s = NumberFormats.try_parse_double_vb6(arguments[0])
+                    if not success:
+                        logger.error(f'Ratio is invalid in {command} at line '
+                                     f'{expression.Line} , column {expression.Column}'
+                                     f' in file {expression.File}')
+                        s = 0.0
+                    data.Blocks[block_index].Turn = s
             case TrackCommand.Adhesion:
-                pass
+                a = 100.0
+                if len(arguments) >= 1 and len(arguments[0]) > 0:
+                    success, a = NumberFormats.try_parse_double_vb6(arguments[0])
+                    if not success:
+                        logger.error(f'Value is invalid in {command} at line '
+                                     f'{expression.Line} , column {expression.Column}'
+                                     f' in file {expression.File}')
+                        a = 100.0
+                    if a < 0.0:
+                        logger.error(f'Value is expected to be non-negative in {command} at line '
+                                     f'{expression.Line} , column {expression.Column}'
+                                     f' in file {expression.File}')
+                        a = 100.0
+                    data.Blocks[block_index].Rails[0].AdhesionMultiplier = 0.01 * a
             case TrackCommand.Brightness:
-                pass
+                if not preview_only:
+                    value = 255.0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, value = NumberFormats.try_parse_double_vb6(arguments[0])
+                        if not success:
+                            logger.error(f'Value is invalid in {command} at line '
+                                         f'{expression.Line} , column {expression.Column}'
+                                         f' in file {expression.File}')
+                            value = 255.0
+                        value /= 255.0
+                        if value < 0.0: value = 0.0
+                        if value > 1.0: value = 1.0
+                        n = len(data.Blocks[block_index].BrightnessChanges)
+                        # BrightnessChanges 리스트에 새 Brightness 객체 추가
+                        data.Blocks[block_index].BrightnessChanges.append(
+                            Brightness(data.TrackPosition, value)
+                        )
             case TrackCommand.Fog:
-                pass
-            case TrackCommand.Section:
-                pass
-            case TrackCommand.SectionS:
-                pass
+                if not preview_only:
+                    start, end = 0.0, 0.0
+                    r, g, b = 128, 128, 128
+
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, start = NumberFormats.try_parse_double_vb6(arguments[0])
+                        if not success:
+                            logger.error(f'StartingDistance is invalid in {command} at line '
+                                         f'{expression.Line}, column {expression.Column} '
+                                         f'in file {expression.File}')
+                            start = 0.0
+
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        success, end = NumberFormats.try_parse_double_vb6(arguments[1])
+                        if not success:
+                            logger.error(f'EndingDistance is invalid in {command} at line '
+                                         f'{expression.Line}, column {expression.Column} '
+                                         f'in file {expression.File}')
+                            end = 0.0
+
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, r = NumberFormats.try_parse_int_vb6(arguments[2])
+                        if not success:
+                            logger.error(f'RedValue is invalid in {command} at line '
+                                         f'{expression.Line}, column {expression.Column} '
+                                         f'in file {expression.File}')
+                            r = 128
+                    elif r < 0 or r > 255:
+                        logger.error(f'RedValue must be 0–255 in {command} at line '
+                                     f'{expression.Line}, column {expression.Column} '
+                                     f'in file {expression.File}')
+                        r = 0 if r < 0 else 255
+
+                    if len(arguments) >= 4 and len(arguments[3]) > 0:
+                        success, g = NumberFormats.try_parse_int_vb6(arguments[3])
+                        if not success:
+                            logger.error(f'GreenValue is invalid in {command} at line '
+                                         f'{expression.Line}, column {expression.Column} '
+                                         f'in file {expression.File}')
+                            g = 128
+                    elif g < 0 or g > 255:
+                        logger.error(f'GreenValue must be 0–255 in {command} at line '
+                                     f'{expression.Line}, column {expression.Column} '
+                                     f'in file {expression.File}')
+                        g = 0 if g < 0 else 255
+
+                    if len(arguments) >= 5 and len(arguments[4]) > 0:
+                        success, b = NumberFormats.try_parse_int_vb6(arguments[4])
+                        if not success:
+                            logger.error(f'BlueValue is invalid in {command} at line '
+                                         f'{expression.Line}, column {expression.Column} '
+                                         f'in file {expression.File}')
+                            b = 128
+                    elif b < 0 or b > 255:
+                        logger.error(f'BlueValue must be 0–255 in {command} at line '
+                                     f'{expression.Line}, column {expression.Column} '
+                                     f'in file {expression.File}')
+                        b = 0 if b < 0 else 255
+
+                    if start < end:
+                        data.Blocks[block_index].Fog.start = float(start)
+                        data.Blocks[block_index].Fog.end = float(end)
+                    else:
+                        data.Blocks[block_index].Fog.start = self.CurrentRoute.NoFogStart
+                        data.Blocks[block_index].Fog.end = self.CurrentRoute.NoFogEnd
+
+                    data.Blocks[block_index].Fog.color = Color24(r, g, b)
+                    data.Blocks[block_index].FogDefined = True
+
+            case TrackCommand.Section | TrackCommand.SectionS:
+                if not preview_only:
+                    if len(arguments) == 0:
+                        logger.error(
+                            f'At least one argument is required in {command} at line '
+                            f'{expression.Line}, column {expression.Column} '
+                            f'in file {expression.File}'
+                        )
+                    else:
+                        aspects = [None] * len(arguments)
+
+                        # HACK: 소수점 뒤에 문자가 나오면 섹션 선언 종료로 간주
+                        for i in range(len(arguments)):
+                            arg = arguments[i]
+                            p = arg.find('.')
+                            if p != -1:
+                                pp = p
+                                while pp < len(arg):
+                                    if arg[pp].isalpha():
+                                        arguments[i] = arg[:p]
+                                        arguments = arguments[:i + 1]
+                                        aspects = aspects[:i + 1]
+                                        break
+                                    pp += 1
+
+                        # 각 인자 파싱
+                        for i in range(len(arguments)):
+                            if not arguments[i]:
+                                logger.error(
+                                    f'Aspect{i} is invalid in {command} at line '
+                                    f'{expression.Line}, column {expression.Column} '
+                                    f'in file {expression.File}'
+                                )
+                                aspects[i] = -1
+                            else:
+                                success, val = NumberFormats.try_parse_int_vb6(arguments[i])
+                                if not success or val < 0:
+                                    logger.error(
+                                        f'Aspect{i} is invalid in {command} at line '
+                                        f'{expression.Line}, column {expression.Column} '
+                                        f'in file {expression.File}'
+                                    )
+                                    aspects[i] = -1
+                                else:
+                                    aspects[i] = val
+
+                        # SectionS → valueBased
+                        value_based = data.ValueBasedSections or command == TrackCommand.SectionS
+                        if value_based:
+                            aspects.sort()
+
+                        n = len(data.Blocks[block_index].Sections)
+                        departure_station_index = -1
+                        if self.CurrentStation >= 0 and self.CurrentRoute.Stations[self.CurrentStation].ForceStopSignal:
+                                if self.CurrentStation >= 0 and self.CurrentStop >= 0 and not self.DepartureSignalUsed:
+                                    departure_station_index = self.CurrentStation
+                                    departure_signal_used = True
+
+
+                        data.Blocks[block_index].Sections.append(
+                            Section(
+                                data.TrackPosition,
+                                aspects,
+                                departure_station_index,
+                                SectionType.value_based if value_based else SectionType.index_based
+                            )
+                        )
+
+                        self.CurrentSection += 1
+
             case TrackCommand.SigF:
-                pass
-            case TrackCommand.Signal:
-                pass
-            case TrackCommand.Sig:
-                pass
+                if not preview_only:
+                    objidx = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, objidx = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'SignalIndex is invalid in Track.SigF at line '
+                                f'{expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            objidx = 0
+
+                    # SignalObject 선택
+                    signal_object = None
+                    if objidx in data.Signals:
+                        signal_object = data.Signals[objidx]
+                    elif 0 <= objidx < len(data.CompatibilitySignals):
+                        logger.warning(
+                            f'SignalIndex {objidx} mapped to default signal, '
+                            f'as custom signal not loaded in Track.SigF at line '
+                            f'{expression.Line}, column {expression.Column} '
+                            f'in file {expression.File}'
+                        )
+                        signal_object = data.CompatibilitySignals[objidx]
+                    else:
+                        logger.error(
+                            f'SignalIndex {objidx} references a signal object not loaded '
+                            f'in Track.SigF at line {expression.Line}, column {expression.Column} '
+                            f'in file {expression.File}'
+                        )
+                    section = 0
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        success, section = NumberFormats.try_parse_int_vb6(arguments[1])
+                        if not success:
+                            logger.error(
+                                f'Section is invalid in Track.SigF at line '
+                                f'{expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            section = 0
+
+                    x, y = 0.0, 0.0
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, x = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'X is invalid in Track.SigF at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            x = 0.0
+
+                    if len(arguments) >= 4 and len(arguments[3]) > 0:
+                        success, y = NumberFormats.try_parse_double_vb6(arguments[3], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'Y is invalid in Track.SigF at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            y = 0.0
+
+                    yaw, pitch, roll = 0.0, 0.0, 0.0
+                    if len(arguments) >= 5 and len(arguments[4]) > 0:
+                        success, yaw = NumberFormats.try_parse_double_vb6(arguments[4])
+                        if not success:
+                            logger.error(
+                                f'Yaw is invalid in Track.SigF at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            yaw = 0.0
+
+                    if len(arguments) >= 6 and len(arguments[5]) > 0:
+                        success, pitch = NumberFormats.try_parse_double_vb6(arguments[5])
+                        if not success:
+                            logger.error(
+                                f'Pitch is invalid in Track.SigF at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            pitch = 0.0
+
+                    if len(arguments) >= 7 and len(arguments[6]) > 0:
+                        success, roll = NumberFormats.try_parse_double_vb6(arguments[6])
+                        if not success:
+                            logger.error(
+                                f'Roll is invalid in Track.SigF at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            roll = 0.0
+
+                    # Signal 추가
+                    data.Blocks[block_index].Signals.append(
+                        Signal(
+                            data.TrackPosition,
+                            self.CurrentSection + section,
+                            signal_object,
+                            Vector2(x, y if y >= 0.0 else 4.8),
+                            math.radians(yaw),
+                            math.radians(pitch),
+                            math.radians(roll),
+                            True,
+                            y < 0.0
+                        )
+                    )
+
+            case TrackCommand.Signal | TrackCommand.Sig:
+                if not preview_only:
+                    num = -2
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, num = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'Aspects is invalid in {command} at line '
+                                f'{expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            num = -2
+
+                    # RW 호환 처리
+                    if num == 0 and is_rw:
+                        num = -2
+
+                    # 지원되지 않는 값 보정
+                    if num not in [1, -2, 2, -3, 3, -4, 4, -5, 5, 6]:
+                        logger.error(
+                            f'Aspects has an unsupported value in {command} at line '
+                            f'{expression.Line}, column {expression.Column} '
+                            f'in file {expression.File}'
+                        )
+                        num = -num if num in [-3, -6, -1] else -4
+
+                    # 위치 및 회전값
+                    x, y = 0.0, 0.0
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, x = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'X is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            x = 0.0
+
+                    if len(arguments) >= 4 and len(arguments[3]) > 0:
+                        success, y = NumberFormats.try_parse_double_vb6(arguments[3], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'Y is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            y = 0.0
+
+                    yaw, pitch, roll = 0.0, 0.0, 0.0
+                    if len(arguments) >= 5 and len(arguments[4]) > 0:
+                        success, yaw = NumberFormats.try_parse_double_vb6(arguments[4])
+                        if not success:
+                            logger.error(
+                                f'Yaw is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            yaw = 0.0
+
+                    if len(arguments) >= 6 and len(arguments[5]) > 0:
+                        success, pitch = NumberFormats.try_parse_double_vb6(arguments[5])
+                        if not success:
+                            logger.error(
+                                f'Pitch is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            pitch = 0.0
+
+                    if len(arguments) >= 7 and len(arguments[6]) > 0:
+                        success, roll = NumberFormats.try_parse_double_vb6(arguments[6])
+                        if not success:
+                            logger.error(
+                                f'Roll is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            roll = 0.0
+
+                    # Aspects 매핑
+                    if num == 1:
+                        aspects, comp = [0, 2, 3], 4
+                    elif num == 2:
+                        aspects, comp = [0, 2], 0
+                    elif num == -2:
+                        aspects, comp = [0, 4], 1
+                    elif num in (-3, 3):
+                        aspects, comp = [0, 2, 4], 2
+                    elif num == 4:
+                        aspects, comp = [0, 1, 2, 4], 3
+                    elif num == -4:
+                        aspects, comp = [0, 2, 3, 4], 4
+                    elif num == 5:
+                        aspects, comp = [0, 1, 2, 3, 4], 5
+                    elif num == -5:
+                        aspects, comp = [0, 2, 3, 4, 5], 6
+                    elif num == 6:
+                        aspects, comp = [0, 1, 2, 3, 4, 5], 7
+                    else:
+                        aspects, comp = [0, 2], 0
+
+                    # Section 추가
+                    departure_station_index = -1
+                    if self.CurrentStation >= 0 and self.CurrentRoute.Stations[self.CurrentStation].ForceStopSignal:
+                        if self.CurrentStation >= 0 and self.CurrentStop >= 0 and not self.DepartureSignalUsed:
+                            departure_station_index = self.CurrentStation
+                            self.DepartureSignalUsed = True
+
+                    data.Blocks[block_index].Sections.append(
+                        Section(data.TrackPosition, aspects, departure_station_index, SectionType.value_based, x == 0.0)
+                    )
+                    self.CurrentSection += 1
+
+                    # Signal 추가
+                    data.Blocks[block_index].Signals.append(
+                        Signal(
+                            data.TrackPosition,
+                            self.CurrentSection,
+                            data.CompatibilitySignals[comp],
+                            Vector2(x, y if y >= 0.0 else 4.8),
+                            math.radians(yaw),
+                            math.radians(pitch),
+                            math.radians(roll),
+                            x != 0.0,
+                            (x != 0.0) and (y < 0.0)
+                        )
+                    )
+
             case TrackCommand.Relay:
-                pass
+                if not preview_only:
+                    x, y = 0.0, 0.0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, x = NumberFormats.try_parse_double_vb6(arguments[0], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'X is invalid in Track.Relay at line {expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            x = 0.0
+
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        success, y = NumberFormats.try_parse_double_vb6(arguments[1], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'Y is invalid in Track.Relay at line {expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            y = 0.0
+
+                    yaw, pitch, roll = 0.0, 0.0, 0.0
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, yaw = NumberFormats.try_parse_double_vb6(arguments[2])
+                        if not success:
+                            logger.error(
+                                f'Yaw is invalid in Track.Relay at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            yaw = 0.0
+
+                    if len(arguments) >= 4 and len(arguments[3]) > 0:
+                        success, pitch = NumberFormats.try_parse_double_vb6(arguments[3])
+                        if not success:
+                            logger.error(
+                                f'Pitch is invalid in Track.Relay at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            pitch = 0.0
+
+                    if len(arguments) >= 5 and len(arguments[4]) > 0:
+                        success, roll = NumberFormats.try_parse_double_vb6(arguments[4])
+                        if not success:
+                            logger.error(
+                                f'Roll is invalid in Track.Relay at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            roll = 0.0
+
+                    # Relay 신호 추가
+                    data.Blocks[block_index].Signals.append(
+                        Signal(
+                            data.TrackPosition,
+                            self.CurrentSection + 1,
+                            data.CompatibilitySignals[8],
+                            Vector2(x, y if y >= 0.0 else 4.8),
+                            math.radians(yaw),
+                            math.radians(pitch),
+                            math.radians(roll),
+                            x != 0.0,
+                            (x != 0.0) and (y < 0.0)
+                        )
+                    )
+
             case TrackCommand.Destination:
-                pass
+                if not preview_only:
+                    type_val = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, type_val = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'Type is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            type_val = 0
+
+                    if type_val < -1 or type_val > 1:
+                        logger.error(
+                            f'Type must be -1 to 1 in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        structure, next_dest, prev_dest, trigger_once = 0, 0, 0, 0
+
+                        if len(arguments) >= 2 and len(arguments[1]) > 0:
+                            success, structure = NumberFormats.try_parse_int_vb6(arguments[1])
+                            if not success:
+                                logger.error(
+                                    f'BeaconStructureIndex is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                structure = 0
+
+                        if len(arguments) >= 3 and len(arguments[2]) > 0:
+                            success, next_dest = NumberFormats.try_parse_int_vb6(arguments[2])
+                            if not success:
+                                logger.error(
+                                    f'NextDestination is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                next_dest = 0
+
+                        if len(arguments) >= 4 and len(arguments[3]) > 0:
+                            success, prev_dest = NumberFormats.try_parse_int_vb6(arguments[3])
+                            if not success:
+                                logger.error(
+                                    f'PreviousDestination is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                prev_dest = 0
+
+                        if len(arguments) >= 5 and len(arguments[4]) > 0:
+                            success, trigger_once = NumberFormats.try_parse_int_vb6(arguments[4])
+                            if not success:
+                                logger.error(
+                                    f'TriggerOnce is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                trigger_once = 0
+
+                        # 구조체 인덱스 검증
+                        if structure < -1:
+                            logger.error(
+                                f'BeaconStructureIndex must be non-negative or -1 in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            structure = -1
+                        elif structure >= 0 and structure not in data.Structure.Beacon:
+                            logger.error(
+                                f'BeaconStructureIndex {structure} references an object not loaded in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            structure = -1
+
+                        if trigger_once < 0 or trigger_once > 1:
+                            logger.error(
+                                f'TriggerOnce must be 0 or 1 in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            trigger_once = 0
+
+                        # 좌표 및 회전값
+                        x, y = 0.0, 0.0
+                        yaw, pitch, roll = 0.0, 0.0, 0.0
+
+                        if len(arguments) >= 6 and len(arguments[5]) > 0:
+                            success, x = NumberFormats.try_parse_double_vb6(arguments[5], unit_of_length)
+                            if not success:
+                                logger.error(
+                                    f'X is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                x = 0.0
+
+                        if len(arguments) >= 7 and len(arguments[6]) > 0:
+                            success, y = NumberFormats.try_parse_double_vb6(arguments[6], unit_of_length)
+                            if not success:
+                                logger.error(
+                                    f'Y is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                y = 0.0
+
+                        if len(arguments) >= 8 and len(arguments[7]) > 0:
+                            success, yaw = NumberFormats.try_parse_double_vb6(arguments[7])
+                            if not success:
+                                logger.error(
+                                    f'Yaw is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                yaw = 0.0
+
+                        if len(arguments) >= 9 and len(arguments[8]) > 0:
+                            success, pitch = NumberFormats.try_parse_double_vb6(arguments[8])
+                            if not success:
+                                logger.error(
+                                    f'Pitch is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                pitch = 0.0
+
+                        if len(arguments) >= 10 and len(arguments[9]) > 0:
+                            success, roll = NumberFormats.try_parse_double_vb6(arguments[9])
+                            if not success:
+                                logger.error(
+                                    f'Roll is invalid in Track.Destination at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                roll = 0.0
+
+                        # DestinationEvent 추가
+                        data.Blocks[block_index].DestinationChanges.append(
+                            DestinationEvent(
+                                data.TrackPosition,
+                                type_val,
+                                trigger_once != 0,
+                                structure,
+                                next_dest,
+                                prev_dest,
+                                Vector2(x, y),
+                                math.radians(yaw),
+                                math.radians(pitch),
+                                math.radians(roll)
+                            )
+                        )
+
             case TrackCommand.Beacon:
-                pass
-            case TrackCommand.Transponder:
-                pass
-            case TrackCommand.Tr:
-                pass
+                if not preview_only:
+                    type_val = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, type_val = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'Type is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            type_val = 0
+
+                    if type_val < 0:
+                        logger.error(
+                            f'Type must be non-negative in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        structure, section, optional = 0, 0, 0
+
+                        if len(arguments) >= 2 and len(arguments[1]) > 0:
+                            success, structure = NumberFormats.try_parse_int_vb6(arguments[1])
+                            if not success:
+                                logger.error(
+                                    f'BeaconStructureIndex is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                structure = 0
+
+                        if len(arguments) >= 3 and len(arguments[2]) > 0:
+                            success, section = NumberFormats.try_parse_int_vb6(arguments[2])
+                            if not success:
+                                logger.error(
+                                    f'Section is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                section = 0
+
+                        if len(arguments) >= 4 and len(arguments[3]) > 0:
+                            success, optional = NumberFormats.try_parse_int_vb6(arguments[3])
+                            if not success:
+                                logger.error(
+                                    f'Data is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                optional = 0
+
+                        # 구조체 인덱스 검증
+                        if structure < -1:
+                            logger.error(
+                                f'BeaconStructureIndex must be non-negative or -1 in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            structure = -1
+                        elif structure >= 0 and structure not in data.Structure.Beacon:
+                            logger.error(
+                                f'BeaconStructureIndex {structure} references an object not loaded in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            structure = -1
+
+                        # 섹션 처리
+                        if section == -1:
+                            # section = TrackManager.TransponderSpecialSection.NextRedSection
+                            pass
+                        elif section < 0:
+                            logger.error(
+                                f'Section must be non-negative or -1 in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            section = self.CurrentSection + 1
+                        else:
+                            section += self.CurrentSection
+
+                        # 좌표 및 회전값
+                        x, y = 0.0, 0.0
+                        yaw, pitch, roll = 0.0, 0.0, 0.0
+
+                        if len(arguments) >= 5 and len(arguments[4]) > 0:
+                            success, x = NumberFormats.try_parse_double_vb6(arguments[4], unit_of_length)
+                            if not success:
+                                logger.error(
+                                    f'X is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                x = 0.0
+
+                        if len(arguments) >= 6 and len(arguments[5]) > 0:
+                            success, y = NumberFormats.try_parse_double_vb6(arguments[5], unit_of_length)
+                            if not success:
+                                logger.error(
+                                    f'Y is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                y = 0.0
+
+                        if len(arguments) >= 7 and len(arguments[6]) > 0:
+                            success, yaw = NumberFormats.try_parse_double_vb6(arguments[6])
+                            if not success:
+                                logger.error(
+                                    f'Yaw is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                yaw = 0.0
+
+                        if len(arguments) >= 8 and len(arguments[7]) > 0:
+                            success, pitch = NumberFormats.try_parse_double_vb6(arguments[7])
+                            if not success:
+                                logger.error(
+                                    f'Pitch is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                pitch = 0.0
+
+                        if len(arguments) >= 9 and len(arguments[8]) > 0:
+                            success, roll = NumberFormats.try_parse_double_vb6(arguments[8])
+                            if not success:
+                                logger.error(
+                                    f'Roll is invalid in Track.Beacon at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                roll = 0.0
+
+                        # Transponder 추가
+                        data.Blocks[block_index].Transponders.append(
+                            Transponder(
+                                data.TrackPosition,
+                                type_val,
+                                optional,
+                                Vector2(x, y),
+                                section,
+                                structure,
+                                False,
+                                math.radians(yaw),
+                                math.radians(pitch),
+                                math.radians(roll)
+                            )
+                        )
+
+            case TrackCommand.Transponder | TrackCommand.Tr:
+                if not preview_only:
+                    type_val, oversig, work = 0, 0, 0
+
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, type_val = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'Type is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            type_val = 0
+
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        success, oversig = NumberFormats.try_parse_int_vb6(arguments[1])
+                        if not success:
+                            logger.error(
+                                f'Signals is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            oversig = 0
+
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, work = NumberFormats.try_parse_int_vb6(arguments[2])
+                        if not success:
+                            logger.error(
+                                f'SwitchSystems is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            work = 0
+
+                    if oversig < 0:
+                        logger.error(
+                            f'Signals must be non-negative in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        oversig = 0
+
+                    # 좌표 및 회전값
+                    x, y = 0.0, 0.0
+                    if len(arguments) >= 4 and len(arguments[3]) > 0:
+                        success, x = NumberFormats.try_parse_double_vb6(arguments[3], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'X is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            x = 0.0
+
+                    if len(arguments) >= 5 and len(arguments[4]) > 0:
+                        success, y = NumberFormats.try_parse_double_vb6(arguments[4], unit_of_length)
+                        if not success:
+                            logger.error(
+                                f'Y is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            y = 0.0
+
+                    yaw, pitch, roll = 0.0, 0.0, 0.0
+                    if len(arguments) >= 6 and len(arguments[5]) > 0:
+                        success, yaw = NumberFormats.try_parse_double_vb6(arguments[5])
+                        if not success:
+                            logger.error(
+                                f'Yaw is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            yaw = 0.0
+
+                    if len(arguments) >= 7 and len(arguments[6]) > 0:
+                        success, pitch = NumberFormats.try_parse_double_vb6(arguments[6])
+                        if not success:
+                            logger.error(
+                                f'Pitch is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            pitch = 0.0
+
+                    if len(arguments) >= 8 and len(arguments[7]) > 0:
+                        success, roll = NumberFormats.try_parse_double_vb6(arguments[7])
+                        if not success:
+                            logger.error(
+                                f'Roll is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            roll = 0.0
+
+                    # Transponder 추가
+                    data.Blocks[block_index].Transponders.append(
+                        Transponder(
+                            data.TrackPosition,
+                            type_val,
+                            work,
+                            Vector2(x, y),
+                            self.CurrentSection + oversig + 1,
+                            -2,
+                            True,
+                            math.radians(yaw),
+                            math.radians(pitch),
+                            math.radians(roll)
+                        )
+                    )
+
             case TrackCommand.ATSSn:
-                pass
+                if not preview_only:
+                    data.Blocks[block_index].Transponders.append(
+                        Transponder(
+                            data.TrackPosition,
+                            0,  # type
+                            0,  # data
+                            Vector2(),  # 위치 (기본값)
+                            self.CurrentSection + 1,
+                            -2  # beacon_structure_index
+                        )
+                    )
+
             case TrackCommand.ATSP:
-                pass
+                if not preview_only:
+                    data.Blocks[block_index].Transponders.append(
+                        Transponder(
+                            data.TrackPosition,
+                            3,  # type
+                            0,  # data
+                            Vector2(),  # 위치 (기본값)
+                            self.CurrentSection + 1,
+                            -2  # beacon_structure_index
+                        )
+                    )
+
             case TrackCommand.Pattern:
-                pass
+                if not preview_only:
+                    type_val = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, type_val = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'Type is invalid in {command} at line {expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            type_val = 0
+
+                    speed = 0.0
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        success, speed = NumberFormats.try_parse_double_vb6(arguments[1])
+                        if not success:
+                            logger.error(
+                                f'Speed is invalid in {command} at line {expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            speed = 0.0
+
+                    # 속도 변환: km/h 단위로 변환 (speed * UnitOfSpeed * 3.6)
+                    speed_val = int(math.inf) if speed == 0.0 else int(round(speed * data.UnitOfSpeed * 3.6))
+
+                    # Transponder 추가
+                    if type_val == 0:
+                        # 원본 코드는 오버로드 생성자임으로 python에서는 속성 명시했음
+                        # internal Transponder(double trackPosition, TransponderTypes type, int data) : base(trackPosition)
+                        # {
+                        # 	Type = (int)type;
+                        # 	Data = data;
+                        # 	Position = Vector2.Null;
+                        # 	SectionIndex = -1;
+                        # 	ClipToFirstRedSection = false;
+                        # 	Yaw = 0;
+                        # 	Pitch = 0;
+                        # 	Roll = 0;
+                        # 	BeaconStructureIndex = -1;
+                        # }
+                        data.Blocks[block_index].Transponders.append(
+                            Transponder(
+                                track_position=data.TrackPosition,
+                                event_type=int(TransponderTypes.InternalAtsPTemporarySpeedLimit.value),
+                                data=speed_val,
+                                section_index=-1,
+                                clip_to_first_red_section=False,
+                                position=Vector2.Null()
+                            )
+                        )
+                    else:
+                        #원본 코드는 오버로드 생성자임으로 python에서는 속성 명시했음
+                        #internal Transponder(double trackPosition, TransponderTypes type, int data) : base(trackPosition)
+                        data.Blocks[block_index].Transponders.append(
+                            Transponder(
+                                track_position=data.TrackPosition,
+                                event_type=int(TransponderTypes.AtsPPermanentSpeedLimit.value),
+                                data=speed_val,
+                                section_index=-1,
+                                clip_to_first_red_section=False,
+                                position=Vector2.Null()
+                            )
+                        )
+
             case TrackCommand.PLimit:
-                pass
+                if not preview_only:
+                    speed = 0.0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, speed = NumberFormats.try_parse_double_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'Speed is invalid in {command} at line {expression.Line}, column {expression.Column} '
+                                f'in file {expression.File}'
+                            )
+                            speed = 0.0
+
+                    speed_val = sys.maxsize if speed == 0.0 else int(round(speed * data.UnitOfSpeed * 3.6))
+
+                    data.Blocks[block_index].Transponders.append(
+                        Transponder(
+                            track_position=data.TrackPosition,
+                            event_type=int(TransponderTypes.AtsPPermanentSpeedLimit.value),
+                            data=speed_val,
+                            section_index=-1,
+                            clip_to_first_red_section=False,
+                            position=Vector2.Null()
+                        )
+                    )
+
             case TrackCommand.Limit:
-                pass
+                limit, direction, cource = 0.0, 0, 0
+
+                if len(arguments) >= 1 and len(arguments[0]) > 0:
+                    success, limit = NumberFormats.try_parse_double_vb6(arguments[0])
+                    if not success:
+                        logger.error(
+                            f'Speed is invalid in Track.Limit at line {expression.Line}, column {expression.Column} '
+                            f'in file {expression.File}'
+                        )
+                        limit = 0.0
+
+                if len(arguments) >= 2 and len(arguments[1]) > 0:
+                    success, direction = NumberFormats.try_parse_int_vb6(arguments[1])
+                    if not success:
+                        logger.error(
+                            f'Direction is invalid in Track.Limit at line {expression.Line}, column {expression.Column} '
+                            f'in file {expression.File}'
+                        )
+                        direction = 0
+
+                if len(arguments) >= 3 and len(arguments[2]) > 0:
+                    success, cource = NumberFormats.try_parse_int_vb6(arguments[2])
+                    if not success:
+                        logger.error(
+                            f'Cource is invalid in Track.Limit at line {expression.Line}, column {expression.Column} '
+                            f'in file {expression.File}'
+                        )
+                        cource = 0
+
+                data.Blocks[block_index].Limits.append(
+                    Limit(
+                        data.TrackPosition,
+                        float('inf') if limit <= 0.0 else data.UnitOfSpeed * limit,
+                        direction,
+                        cource,
+                        0
+                    )
+                )
+
             case TrackCommand.Stop | TrackCommand.StopPos:
                 if self.CurrentStation == -1:
                     logger.error(f"A stop without a station is invalid in Track.Stop at line "
@@ -331,7 +1239,7 @@ class Parser7:
                     # Backward Tolerance
                     backw = 5.0
                     if len(arguments) >= 2 and arguments[1]:
-                        success, backw_val = NumberFormats.try_parse_double_vb6(arguments[1], unit_of_lngth)
+                        success, backw_val = NumberFormats.try_parse_double_vb6(arguments[1], unit_of_length)
                         if not success:
                             logger.error(f"BackwardTolerance is invalid in Track.Stop at line"
                                          f'{expression.Line} , column {expression.Column} in file {expression.File}')
@@ -344,7 +1252,7 @@ class Parser7:
                     # Forward Tolerance
                     forw = 5.0
                     if len(arguments) >= 3 and arguments[2]:
-                        success, forw_val = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_lngth)
+                        success, forw_val = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_length)
                         if not success:
                             logger.error(f"ForwardTolerance is invalid in Track.Stop at line"
                                          f'{expression.Line} , column {expression.Column} in file {expression.File}')
@@ -891,35 +1799,95 @@ class Parser7:
                     data.Blocks[block_index].Station = self.CurrentStation
 
             case TrackCommand.Buffer:
-                pass
-            case TrackCommand.Form:
-                # 승강장: .Form RailIndex1; RailIndex2(또는 L/R); RoofStructureIndex; FormStructureIndex
-                # (레일1·레일2 사이, L/R 이면 레일1 왼쪽·오른쪽). 블록마다 기록 → rail 의 form_info.txt
                 if not preview_only:
-                    idx1, idx2, roof, form = 0, 0, 0, 0
+                    self.CurrentRoute.BufferTrackPositions.append(BufferStop(0, data.TrackPosition, True))
+            case TrackCommand.Form:
+                if not preview_only:
+                    idx1, idx2 = 0, 0
+
+                    # RailIndex1
                     if len(arguments) >= 1 and len(arguments[0]) > 0:
                         success, idx1 = NumberFormats.try_parse_int_vb6(arguments[0])
                         if not success:
-                            logger.error(f'RailIndex1 is invalid in Track.Form at line '
-                                         f"{expression.Line} ,column {expression.Column} in file {expression.File}")
+                            logger.error(
+                                f'RailIndex1 is invalid in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
                             idx1 = 0
+
+                    # RailIndex2
                     if len(arguments) >= 2 and len(arguments[1]) > 0:
-                        a = arguments[1].strip()
-                        if a.lower() in ('l', 'r'):
-                            idx2 = a.upper()
+                        arg2 = arguments[1].upper()
+                        if arg2 == "L":
+                            idx2 = Form.SecondaryRailL
+                        elif arg2 == "R":
+                            idx2 = Form.SecondaryRailR
+                        elif is_rw and arg2 == "9X":
+                            idx2 = sys.maxsize
                         else:
-                            success, idx2 = NumberFormats.try_parse_int_vb6(a)
+                            success, idx2 = NumberFormats.try_parse_int_vb6(arguments[1])
                             if not success:
-                                logger.error(f'RailIndex2 is invalid in Track.Form at line '
-                                             f"{expression.Line} ,column {expression.Column} in file {expression.File}")
+                                logger.error(
+                                    f'RailIndex2 is invalid in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
                                 idx2 = 0
-                    if len(arguments) >= 3 and len(arguments[2]) > 0:
-                        success, roof = NumberFormats.try_parse_int_vb6(arguments[2])
-                        roof = roof if success else 0
-                    if len(arguments) >= 4 and len(arguments[3]) > 0:
-                        success, form = NumberFormats.try_parse_int_vb6(arguments[3])
-                        form = form if success else 0
-                    data.Blocks[block_index].Forms.append((idx1, idx2, roof, form))
+
+                    # RW 호환 처리
+                    if is_rw:
+                        if idx2 == sys.maxsize:
+                            idx2 = 9
+                        elif idx2 == -9:
+
+                            idx2 = Form.SecondaryRailL
+                        elif idx2 == 9:
+                            idx2 = Form.SecondaryRailR
+
+                    # RailIndex 검증
+                    if idx1 < 0:
+                        logger.error(
+                            f'RailIndex1 must be non-negative in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    elif idx2 < 0 and idx2 not in [Form.SecondaryRailStub, Form.SecondaryRailL, Form.SecondaryRailR]:
+                        logger.error(
+                            f'RailIndex2 must be >= -2 in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        if idx1 not in data.Blocks[block_index].Rails or not data.Blocks[block_index].Rails[
+                            idx1].RailStarted:
+                            logger.warning(
+                                f'RailIndex1 could be out of range in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        if idx2 not in [Form.SecondaryRailStub, Form.SecondaryRailL, Form.SecondaryRailR] and (
+                                idx2 not in data.Blocks[block_index].Rails or not data.Blocks[block_index].Rails[
+                            idx2].RailStarted):
+                            logger.warning(
+                                f'RailIndex2 could be out of range in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        # Roof / Form 구조체 인덱스
+                        roof, pf = 0, 0
+                        if len(arguments) >= 3 and len(arguments[2]) > 0:
+                            success, roof = NumberFormats.try_parse_int_vb6(arguments[2])
+                            if not success:
+                                logger.error(
+                                    f'RoofStructureIndex is invalid in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                roof = 0
+
+                        if len(arguments) >= 4 and len(arguments[3]) > 0:
+                            success, pf = NumberFormats.try_parse_int_vb6(arguments[3])
+                            if not success:
+                                logger.error(
+                                    f'FormStructureIndex is invalid in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                pf = 0
+
+                        if roof != 0 and (
+                                roof < 0 or (roof not in data.Structure.RoofL and roof not in data.Structure.RoofR)):
+                            logger.error(
+                                f'RoofStructureIndex {roof} references an object not loaded in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        if pf < 0 or (pf not in data.Structure.FormL and pf not in data.Structure.FormR):
+                            logger.error(
+                                f'FormStructureIndex {pf} references an object not loaded in Track.Form at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        # Form 추가
+                        data.Blocks[block_index].Forms.append(
+                            Form(idx1, idx2, pf, roof, data.Structure)
+                        )
+
             case TrackCommand.Pole:
                 if not preview_only:
                     idx = 0
@@ -968,7 +1936,7 @@ class Parser7:
                             data.Blocks[block_index].RailPole[idx].Location = loc
 
                         if len(arguments) >= 4 and len(arguments[3]) > 0:
-                            success, dist = NumberFormats.try_parse_double_vb6(arguments[3], unit_of_lngth)
+                            success, dist = NumberFormats.try_parse_double_vb6(arguments[3], unit_of_length)
                             if not success:
                                 logger.error(f'Interval is invalid in Track.Pole at line '
                                              f"{expression.Line},"
@@ -1028,13 +1996,181 @@ class Parser7:
 
                         data.Blocks[block_index].RailPole[idx].Exists = False
             case TrackCommand.Wall:
-                pass
+                if not preview_only:
+                    idx = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, idx = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'RailIndex is invalid in Track.Wall at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            idx = 0
+
+                    if idx < 0:
+                        logger.error(
+                            f'RailIndex must be non-negative in Track.Wall at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        idx = 0
+
+                    dir = Direction.Invalid
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        dir = Parser9.find_direction(arguments[1], "Track.Wall", True, expression.Line, expression.File)
+
+                    if dir in [Direction.Invalid, Direction.Null]:
+                        return data
+                    sttype = 0
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, sttype = NumberFormats.try_parse_int_vb6(arguments[2])
+                        if not success:
+                            logger.error(
+                                f'WallStructureIndex is invalid in Track.Wall at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            sttype = 0
+
+                    if sttype < 0:
+                        logger.error(
+                            f'WallStructureIndex must be non-negative in Track.Wall at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        sttype = 0
+
+                    # 구조체 존재 여부 확인
+                    if (dir < 0 and sttype not in data.Structure.WallL) or \
+                            (dir > 0 and sttype not in data.Structure.WallR) or \
+                            (dir == 0 and (sttype not in data.Structure.WallL and sttype not in data.Structure.WallR)):
+                        if dir < 0:
+                            logger.error(
+                                f'WallStructureIndex {sttype} not loaded in Track.WallL at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        elif dir > 0:
+                            logger.error(
+                                f'WallStructureIndex {sttype} not loaded in Track.WallR at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        else:
+                            logger.error(
+                                f'WallStructureIndex {sttype} not loaded in Track.WallBothSides at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        if dir == Direction.Both:
+                            if sttype not in data.Structure.WallL:
+                                logger.error(
+                                    f'LeftWallStructureIndex {sttype} not loaded in Track.WallBothSides at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                dir = Direction.Right
+                            if sttype not in data.Structure.WallR:
+                                logger.error(
+                                    f'RightWallStructureIndex {sttype} not loaded in Track.WallBothSides at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                dir = Direction.Left
+
+                        if idx not in data.Blocks[block_index].Rails or not data.Blocks[block_index].Rails[
+                            idx].RailStarted:
+                            logger.warning(
+                                f'RailIndex {idx} could be out of range in Track.Wall at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        # RailWall 추가/갱신
+                        data.Blocks[block_index].RailWall[idx] = WallDike(sttype, dir, data.Structure.WallL,
+                                                                          data.Structure.WallR)
+
             case TrackCommand.WallEnd:
-                pass
+                if not preview_only:
+                    idx = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, idx = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'RailIndex is invalid in Track.WallEnd at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            idx = 0
+
+                    if idx not in data.Blocks[block_index].RailWall:
+                        logger.error(
+                            f'RailIndex {idx} does not reference an existing wall in Track.WallEnd at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        if idx not in data.Blocks[block_index].Rails or (
+                                not data.Blocks[block_index].Rails[idx].RailStarted and not
+                        data.Blocks[block_index].Rails[idx].RailEnded):
+                            logger.warning(
+                                f'RailIndex {idx} could be out of range in Track.WallEnd at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        data.Blocks[block_index].RailWall[idx].exists = False
+
             case TrackCommand.Dike:
-                pass
+                if not preview_only:
+                    idx = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, idx = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'RailIndex is invalid in Track.Dike at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            idx = 0
+
+                    if idx < 0:
+                        logger.error(
+                            f'RailIndex must be non-negative in Track.Dike at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        idx = 0
+
+                    dir = Direction.Invalid
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        dir = Parser9.find_direction(arguments[1], "Track.Dike", True, expression.Line, expression.File)
+
+                    if dir in [Direction.Invalid, Direction.Null]:
+                        return data
+                    sttype = 0
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, sttype = NumberFormats.try_parse_int_vb6(arguments[2])
+                        if not success:
+                            logger.error(
+                                f'DikeStructureIndex is invalid in Track.Dike at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            sttype = 0
+
+                    if sttype < 0:
+                        logger.error(
+                            f'DikeStructureIndex must be non-negative in Track.Dike at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        sttype = 0
+
+                    # 구조체 존재 여부 확인
+                    if (dir < 0 and sttype not in data.Structure.DikeL) or \
+                            (dir > 0 and sttype not in data.Structure.DikeR) or \
+                            (dir == 0 and (sttype not in data.Structure.DikeL and sttype not in data.Structure.DikeR)):
+                        if dir < 0:
+                            logger.error(
+                                f'DikeStructureIndex {sttype} not loaded in Track.DikeL at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        elif dir > 0:
+                            logger.error(
+                                f'DikeStructureIndex {sttype} not loaded in Track.DikeR at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        else:
+                            logger.error(
+                                f'DikeStructureIndex {sttype} not loaded in Track.DikeBothSides at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        if dir == Direction.Both:
+                            if sttype not in data.Structure.DikeL:
+                                logger.error(
+                                    f'LeftDikeStructureIndex {sttype} not loaded in Track.DikeBothSides at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                dir = Direction.Right
+                            if sttype not in data.Structure.DikeR:
+                                logger.error(
+                                    f'RightDikeStructureIndex {sttype} not loaded in Track.DikeBothSides at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                                dir = Direction.Left
+
+                        if idx not in data.Blocks[block_index].Rails or not data.Blocks[block_index].Rails[
+                            idx].RailStarted:
+                            logger.warning(
+                                f'RailIndex {idx} could be out of range in Track.Dike at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        # RailWall 추가/갱신
+                        data.Blocks[block_index].RailDike[idx] = WallDike(sttype, dir, data.Structure.DikeL,
+                                                                          data.Structure.DikeR)
             case TrackCommand.DikeEnd:
-                pass
+                if not preview_only:
+                    idx = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, idx = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'RailIndex is invalid in Track.DikeEnd at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            idx = 0
+
+                    if idx not in data.Blocks[block_index].RailDike:
+                        logger.error(
+                            f'RailIndex {idx} does not reference an existing wall in Track.DikeEnd at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        if idx not in data.Blocks[block_index].Rails or (
+                                not data.Blocks[block_index].Rails[idx].RailStarted and not
+                        data.Blocks[block_index].Rails[idx].RailEnded):
+                            logger.warning(
+                                f'RailIndex {idx} could be out of range in Track.DikeEnd at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                        data.Blocks[block_index].RailDike[idx].exists = False
             case TrackCommand.Marker:
                 pass
             case TrackCommand.TextMarker:
@@ -1043,7 +2179,7 @@ class Parser7:
                 if not preview_only:
                     h = 0.0
                     if len(arguments) >= 1 and len(arguments[0]) > 0:
-                        success, h = NumberFormats.try_parse_double_vb6(arguments[0], unit_of_lngth)
+                        success, h = NumberFormats.try_parse_double_vb6(arguments[0], unit_of_length)
                         if not success:
                             print(f'Height is invalid in Track.Height at line '
                                   f'{expression.Line} , column {expression.Column}'
@@ -1051,9 +2187,85 @@ class Parser7:
                             h = 0.0
                     data.Blocks[block_index].Height = h + 0.3 if is_rw else h
             case TrackCommand.Ground:
-                pass
+                if not preview_only:
+                    cytype = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, cytype = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'CycleIndex is invalid in Track.Ground at line {expression.Line}, column {expression.Column} in file {expression.File}'
+                            )
+                            cytype = 0
+
+                    # Cycles 배열 확인
+                    if cytype < len(data.Structure.Cycles) and data.Structure.Cycles[cytype] is not None:
+                        data.Blocks[block_index].Cycle = data.Structure.Cycles[cytype]
+                    else:
+                        # Ground 딕셔너리 확인
+                        if cytype not in data.Structure.Ground:
+                            logger.error(
+                                f'CycleIndex {cytype} references an object not loaded in Track.Ground at line {expression.Line}, column {expression.Column} in file {expression.File}'
+                            )
+                        else:
+                            data.Blocks[block_index].Cycle = [cytype]
+
             case TrackCommand.Crack:
-                pass
+                if not preview_only:
+                    idx1, idx2, sttype = 0, 0, 0
+
+                    # RailIndex1
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, idx1 = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'RailIndex1 is invalid in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            idx1 = 0
+
+                    # RailIndex2
+                    if len(arguments) >= 2 and len(arguments[1]) > 0:
+                        success, idx2 = NumberFormats.try_parse_int_vb6(arguments[1])
+                        if not success:
+                            logger.error(
+                                f'RailIndex2 is invalid in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            idx2 = 0
+
+                    # CrackStructureIndex
+                    if len(arguments) >= 3 and len(arguments[2]) > 0:
+                        success, sttype = NumberFormats.try_parse_int_vb6(arguments[2])
+                        if not success:
+                            logger.error(
+                                f'CrackStructureIndex is invalid in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                            sttype = 0
+
+                    # 구조체 검증
+                    if sttype < 0 or sttype not in data.Structure.CrackL or sttype not in data.Structure.CrackR:
+                        logger.error(
+                            f'CrackStructureIndex {sttype} references an object not loaded in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                    else:
+                        # Rail 인덱스 검증
+                        if idx1 < 0:
+                            logger.error(
+                                f'RailIndex1 must be non-negative in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        elif idx2 < 0:
+                            logger.error(
+                                f'RailIndex2 must be non-negative in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        elif idx1 == idx2:
+                            logger.error(
+                                f'RailIndex1 must not equal RailIndex2 in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+                        else:
+                            if idx1 not in data.Blocks[block_index].Rails or not data.Blocks[block_index].Rails[
+                                idx1].RailStarted:
+                                logger.warning(
+                                    f'RailIndex1 {idx1} could be out of range in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                            if idx2 not in data.Blocks[block_index].Rails or not data.Blocks[block_index].Rails[
+                                idx2].RailStarted:
+                                logger.warning(
+                                    f'RailIndex2 {idx2} could be out of range in Track.Crack at line {expression.Line}, column {expression.Column} in file {expression.File}')
+
+                            # Crack 추가
+                            data.Blocks[block_index].Cracks.append(Crack(idx1, idx2, sttype))
+
             case TrackCommand.FreeObj:
                 if not preview_only:
                     if len(arguments) < 2:
@@ -1098,16 +2310,16 @@ class Parser7:
                                          f'not loaded in Track.FreeObj at line Track.FreeObj at line '
                                          f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                         else:
-                            from OpenBveApi.Math.Vectors.Vector2 import Vector2
+
                             objectPosition = Vector2()
                             yaw, pitch, roll = 0.0, 0.0, 0.0
                             if len(arguments) >= 3 and len(arguments[2]) > 0:
-                                success, objectPosition.x = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_lngth)
+                                success, objectPosition.x = NumberFormats.try_parse_double_vb6(arguments[2], unit_of_length)
                                 if not success:
                                     logger.error(f'X is invalid in Track.FreeObj at line '
                                                  f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                             if len(arguments) >= 4 and len(arguments[3]) > 0:
-                                success, objectPosition.y = NumberFormats.try_parse_double_vb6(arguments[3], unit_of_lngth)
+                                success, objectPosition.y = NumberFormats.try_parse_double_vb6(arguments[3], unit_of_length)
                                 if not success:
                                     logger.error(f'Y is invalid in Track.FreeObj at line '
                                                  f"{expression.Line} ,column {expression.Column} in file {expression.File}")
@@ -1172,10 +2384,46 @@ class Parser7:
                                             math.radians(yaw)
                                         )
                                     )
-            case TrackCommand.Back:
-                pass
-            case TrackCommand.Background:
-                pass
+            case TrackCommand.Back | TrackCommand.Background:
+                if not preview_only:
+                    typ = 0
+                    if len(arguments) >= 1 and len(arguments[0]) > 0:
+                        success, typ = NumberFormats.try_parse_int_vb6(arguments[0])
+                        if not success:
+                            logger.error(
+                                f'BackgroundIndex is invalid in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}'
+                            )
+                            typ = 0
+
+                    if typ < 0 or typ not in data.Backgrounds:
+                        logger.error(
+                            f'BackgroundIndex {typ} references a background not loaded in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}'
+                        )
+                    else:
+                        bg = data.Backgrounds[typ]
+
+                        from OpenBveApi.Routes.DynamicBackground import DynamicBackground
+                        if isinstance(bg, StaticBackground):
+                            if bg.texture is None:
+                                logger.error(
+                                    f'BackgroundIndex {typ} has not been loaded via Texture.Background in {command} at line {expression.Line}, column {expression.Column} in file {expression.File}'
+                                )
+                            else:
+                                data.Blocks[block_index].Background = typ
+                                # BveTs 호환 처리
+                                if self.Plugin.CurrentOptions.EnableBveTsHacks and len(data.Blocks) == 2 and data.Blocks[
+                                    0].Background == 0:
+                                    if 0 in data.Backgrounds:
+                                        bg0 = data.Backgrounds[0]
+                                        if isinstance(bg0, StaticBackground) and bg0.texture is None:
+                                            data.Blocks[0].Background = typ
+                                    else:
+                                        data.Blocks[0].Background = typ
+                        elif isinstance(bg, DynamicBackground):
+                            # XML 로딩 시 파일 존재 여부는 이미 체크됨
+                            data.Blocks[block_index].Background = typ
+                        else:
+                            data.Blocks[block_index].Background = typ
             case TrackCommand.Announce:
                 pass
             case TrackCommand.AnnounceAll:

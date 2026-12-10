@@ -1,6 +1,41 @@
+import math
+
 from OpenBveApi.Math.Vectors.Vector3 import Vector3
 from OpenBveApi.World.Transformations import Transformation
 from Plugins.RouteCsvRw.ObjectDictionary import ObjectDictionary
+
+
+def to_export_xyz(vector: Vector3):
+    """BVE X/Y(up)/Z(forward) -> export X/Y(forward)/Z(up)."""
+    return vector.x, vector.z, vector.y
+
+
+def track_transformation(element):
+    """Preserve the parser's basis ordering without mutating the element."""
+    transformation = Transformation()
+    transformation.X = element.WorldSide
+    transformation.Y = element.WorldUp
+    transformation.Z = element.WorldDirection
+    return transformation
+
+
+def horizontal_direction(vector):
+    """Return the normalized BVE horizontal direction (X, Z)."""
+    x, z = vector.x, vector.z
+    length = math.hypot(x, z)
+    if length > 0:
+        x /= length
+        z /= length
+    return x, z
+
+
+def index_track_elements(elements):
+    """Match the former next(...) lookup: keep the first element per station."""
+    result = {}
+    for element in elements:
+        if element is not None:
+            result.setdefault(element.StartingTrackPosition, element)
+    return result
 
 
 def calculate_world_position(origin_coord: Vector3,  track_position: float, starting_distance: float, world_side: Transformation, world_up: Transformation, world_direction: Transformation) -> Vector3:

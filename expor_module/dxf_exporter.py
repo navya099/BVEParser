@@ -1,7 +1,5 @@
 import ezdxf
 import math
-import tkinter as tk
-from tkinter import filedialog, messagebox
 import os
 import random
 
@@ -39,15 +37,14 @@ class DXFManger:
         plan_2d_name = "plan2d"
         plan_3d_name = "plan3d"
         layer_color = 1
-        plan_2d_layer = self.doc.layers.new(name=plan_2d_name, dxfattribs={'color': layer_color})
-        plan_3d_layer = self.doc.layers.new(name=plan_3d_name, dxfattribs={'color': layer_color})
+        self.doc.layers.new(name=plan_2d_name, dxfattribs={'color': layer_color})
+        self.doc.layers.new(name=plan_3d_name, dxfattribs={'color': layer_color})
 
         xyz_coords = [(al.x, al.y, al.z) for al in self.alignments]
-        chainages = [(al.starting_distance, al.x, al.y, al.z)  for al in self.alignments]
 
         # 각 측점 위치에 텍스트 추가
-        for chain, x, y ,z in chainages:
-            self.msp.add_text(str(chain), dxfattribs={'height': 4, 'layer': 'chainage', 'insert': (x, y)})
+        for al in self.alignments:
+            self.msp.add_text(str(al.starting_distance), dxfattribs={'height': 4, 'layer': 'chainage', 'insert': (al.x, al.y)})
 
         self.msp.add_polyline3d(xyz_coords, dxfattribs={'layer': plan_3d_name})
         self.msp.add_lwpolyline(xyz_coords, dxfattribs={'layer': plan_2d_name, 'const_width': 4})
@@ -135,10 +132,10 @@ class DXFManger:
                                           'color': 1})
 
         # 가로선 (예: 0m ~ 최대고도까지 50m 간격)
-        sta_min = min([d.station for d in self.bvedatas])
-        sta_max = max([d.station for d in self.bvedatas])
-        h_min = min([d.z for d in self.bvedatas]) - 20
-        h_max = max([d.z for d in self.bvedatas]) + 20
+        sta_min = min(d.station for d in self.bvedatas)
+        sta_max = max(d.station for d in self.bvedatas)
+        h_min = min(d.z for d in self.bvedatas) - 20
+        h_max = max(d.z for d in self.bvedatas) + 20
 
         for h in range(int(h_min), int(h_max) + 1, 50):
             self.msp.add_line((sta_min, h), (sta_max, h), dxfattribs={'layer': grid_layer})
@@ -147,11 +144,6 @@ class DXFManger:
         for sta in range(int(sta_min), int(sta_max) + 1, 100):
             self.msp.add_line((sta, h_min), (sta, h_max), dxfattribs={'layer': grid_layer})
 
-            # 범위 계산
-            sta_min = min([d.station for d in self.bvedatas])
-            sta_max = max([d.station for d in self.bvedatas])
-            h_min = min([d.z for d in self.bvedatas]) - 20
-            h_max = max([d.z for d in self.bvedatas]) + 20
 
         # 정거장 표시 (수직선 + 텍스트 + 원)
 
@@ -235,6 +227,7 @@ class DXFManger:
                 self.msp.add_text(str(station), dxfattribs={'height': 4, 'layer': layer_name, 'insert': (x, y)})
 class BveDxfConverter:
     def __init__(self, root):
+        import tkinter as tk
         self.root = root
         root.title("BVE DXF 변환기")
 
@@ -278,6 +271,7 @@ class BveDxfConverter:
                   width=10, bg="lightblue").pack(side="left", padx=5)
 
     def run_process(self):
+        from tkinter import messagebox
         input_file = self.entry_input1.get()
         input_file2 = self.entry_input2.get()
         input_file3 = self.entry_input3.get() if self.entry_input3.get() else None
@@ -308,6 +302,8 @@ class BveDxfConverter:
             messagebox.showerror("에러", f"처리 중 오류 발생:\n{e}")
 
     def browse_input1(self):
+        import tkinter as tk
+        from tkinter import filedialog
         filename = filedialog.askopenfilename(title="선형 파일 선택",
                                               filetypes=[("Text files", "*.txt"), ("All files", "*.*")])
         if filename:
@@ -315,6 +311,8 @@ class BveDxfConverter:
             self.entry_input1.insert(0, filename)
 
     def browse_input2(self):
+        import tkinter as tk
+        from tkinter import filedialog
         filename = filedialog.askopenfilename(title="역 좌표 파일 선택",
                                               filetypes=[("Text files", "*.txt"), ("All files", "*.*")])
         if filename:
@@ -322,6 +320,8 @@ class BveDxfConverter:
             self.entry_input2.insert(0, filename)
 
     def browse_input3(self):
+        import tkinter as tk
+        from tkinter import filedialog
         filename = filedialog.askopenfilename(title="프리오브젝트 파일 선택",
                                               filetypes=[("Text files", "*.txt"), ("All files", "*.*")])
         if filename:
@@ -329,6 +329,8 @@ class BveDxfConverter:
             self.entry_input3.insert(0, filename)
 
     def browse_railinfo(self):
+        import tkinter as tk
+        from tkinter import filedialog
         filename = filedialog.askopenfilename(title="배선 파일 선택",
                                               filetypes=[("Text files", "*.txt"), ("All files", "*.*")])
         if filename:
@@ -336,6 +338,8 @@ class BveDxfConverter:
             self.layout_entry.insert(0, filename)
 
     def browse_output(self):
+        import tkinter as tk
+        from tkinter import filedialog
         filename = filedialog.asksaveasfilename(title="DXF 파일 저장",
                                                 defaultextension=".dxf",
                                                 filetypes=[("DXF files", "*.dxf"), ("All files", "*.*")])

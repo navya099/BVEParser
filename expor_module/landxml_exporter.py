@@ -1,6 +1,6 @@
-import csv
 import xml.etree.ElementTree as ET
 import math
+from itertools import pairwise
 from expor_module.schemas import AlignmentRecord
 
 
@@ -48,10 +48,7 @@ class LandXMLExporter:
         coord_geom = ET.SubElement(alignment, "CoordGeom")
 
         #루프 순회
-        for i in range(len(data) - 1):
-            #시작 선형, 끝선형
-            start_al = data[i]
-            end_al = data[i + 1]
+        for start_al, end_al in pairwise(data):
 
             radius = start_al.radius
             #시작 방향벡터
@@ -76,15 +73,18 @@ class LandXMLExporter:
                 LandXMLExporter.create_curve_geom(coord_geom, start_azimuth_deg, end_azimuth_deg, p1_xy, p2_xy, radius)
 
     @staticmethod
+    def _write_point(parent, tag, xy):
+        """LandXML points use northing/easting (Y X) order."""
+        point = ET.SubElement(parent, tag)
+        point.text = f"{xy[1]} {xy[0]}"
+
+    @staticmethod
     def create_straight_geom(coord_geom, start_azimuth_deg, start_coord: tuple[float,float], end_coord: tuple[float,float]):
         """직선 구간 처리"""
         line_elem = ET.SubElement(coord_geom, "Line", {"dir": str(start_azimuth_deg), "length": '25.0'})
 
-        start_pt = ET.SubElement(line_elem, "Start")
-        start_pt.text = f"{start_coord[1]} {start_coord[0]}"
-
-        end_pt = ET.SubElement(line_elem, "End")
-        end_pt.text = f"{end_coord[1]} {end_coord[0]}"
+        LandXMLExporter._write_point(line_elem, "Start", start_coord)
+        LandXMLExporter._write_point(line_elem, "End", end_coord)
 
     @staticmethod
     def create_curve_geom(coord_geom, start_azimuth_deg, end_azimuth_deg ,start_coord, end_coord, radius):
@@ -130,20 +130,10 @@ class LandXMLExporter:
         from utils.math_utils import calculate_curve_center
         center = calculate_curve_center(bc=start_coord, ec=end_coord, radius=radius, direction=curve_direction)
 
-        start_pt = ET.SubElement(curve_elem, "Start")
-        start_pt.text = f"{p1_y} {p1_x}"
-
-        center_pt = ET.SubElement(curve_elem, "Center")
-        center_pt.text = f"{center[1]} {center[0]}"
-
-        end_pt = ET.SubElement(curve_elem, "End")
-        end_pt.text = f"{p2_y} {p2_x}"
-
-        pi_pt = ET.SubElement(curve_elem, "PI")
-        if pi:
-            pi_pt.text = f"{pi[1]} {pi[0]}"
-        else:
-            pi_pt.text = "0.0 0.0"
+        LandXMLExporter._write_point(curve_elem, "Start", start_coord)
+        LandXMLExporter._write_point(curve_elem, "Center", center)
+        LandXMLExporter._write_point(curve_elem, "End", end_coord)
+        LandXMLExporter._write_point(curve_elem, "PI", pi if pi else (0.0, 0.0))
 
     @staticmethod
     def save(root, save_file_path, filename='alignment.xml'):

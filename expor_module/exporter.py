@@ -1,6 +1,7 @@
 import os
 import csv
 import json
+import tempfile
 from dataclasses import asdict
 import math
 import copy
@@ -16,7 +17,11 @@ from .landxml_exporter import LandXMLExporter
 from .schemas import AlignmentRecord, StructureRecord
 
 class BVEExporter:
-    def __init__(self, output_dir: str = r"c:\temp\BVEExporter_output"):
+    def __init__(self, output_dir: str = ''):
+        # output_dir이 없으면 OS별 임시 폴더(Windows: Temp, Linux: /tmp) 하위에 생성
+        if not output_dir or not output_dir.strip():
+            from pathlib import Path
+            output_dir = str(Path(tempfile.gettempdir()) / "BVEExporter_output")
         self.output_dir = output_dir
         os.makedirs(self.output_dir, exist_ok=True)
 
@@ -40,10 +45,10 @@ class BVEExporter:
             #dxf 추출
             dxfmgr = DXFManger()
             dxfmgr.create_dxf(alignments, output_dir=self.output_dir, filename="alignment.dxf")
-            print(f"[Vermoute] 데이터 추출 완료! 저장 위치: {self.output_dir}")
+            print(f"데이터 추출 완료! 저장 위치: {self.output_dir}")
             return True
         except Exception as e:
-            print(f"[Vermoute] 데이터 추출 예외 발생!\n {e}")
+            print(f"데이터 추출 예외 발생!\n {e}")
             return False
 
     def extract_alignment(self, current_route: CurrentRoute):
@@ -157,12 +162,11 @@ class BVEExporter:
             json.dump(data_list, f, ensure_ascii=False, indent=4)
 
 
-    def export_route_data(self, current_route, data, output_dir: str = r"c:\temp"):
+    def export_route_data(self, current_route, data):
         """
         원본 apply_route_data() 실행 완료 후,
         current_route와 data 객체에서 선형/레일/시설물 데이터를 추출하여 저장합니다.
         """
-        os.makedirs(output_dir, exist_ok=True)
 
         rail_info = []
         form_info = []
@@ -285,4 +289,4 @@ class BVEExporter:
         }
 
         for fname, lines in files.items():
-            Util.write_all_lines(os.path.join(output_dir, fname), lines)
+            Util.write_all_lines(os.path.join(self.output_dir, fname), lines)

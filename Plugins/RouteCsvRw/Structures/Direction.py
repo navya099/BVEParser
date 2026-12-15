@@ -19,7 +19,7 @@ class Parser9:
     @staticmethod
     def find_direction(direction: str, command: str, iswalldike: bool, line: int, file: str):
         direction = direction.strip()
-        match direction.lower():
+        match direction.upper():
             case '-1' | 'L' | 'LEFT':
                 return Direction.Left
             case 'B' | 'BOTH' :

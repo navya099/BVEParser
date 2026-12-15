@@ -215,8 +215,8 @@ class Parser8:
             #선형데이터 수집 후 저장
             bvedata = f'{starting_distance},{position.x},{position.z},{position.y},{extract_bearing},{extract_radius},{extract_cant},{extrac_pitch},{extrac_height}'
             bvedatas.append(bvedata)
-            for r1, r2, roof, form in getattr(data.Blocks[i], 'Forms', None) or []:
-                form_info.append(f"{starting_distance},{r1},{r2},{roof},{form}")
+            for f in getattr(data.Blocks[i], 'Forms', None) or []:
+                form_info.append(f"{starting_distance},{f.primary_rail},{f.secondary_rail},{f.roof_type},{f.form_type}")
             # rail-aligned objects
 
             for railInBlock in range(len(data.Blocks[i].Rails)):

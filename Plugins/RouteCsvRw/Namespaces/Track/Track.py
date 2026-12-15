@@ -2030,13 +2030,13 @@ class Parser7:
                         sttype = 0
 
                     # 구조체 존재 여부 확인
-                    if (dir < 0 and sttype not in data.Structure.WallL) or \
-                            (dir > 0 and sttype not in data.Structure.WallR) or \
-                            (dir == 0 and (sttype not in data.Structure.WallL and sttype not in data.Structure.WallR)):
-                        if dir < 0:
+                    if (dir.value < 0 and sttype not in data.Structure.WallL) or \
+                            (dir.value > 0 and sttype not in data.Structure.WallR) or \
+                            (dir.value == 0 and (sttype not in data.Structure.WallL and sttype not in data.Structure.WallR)):
+                        if dir.value < 0:
                             logger.error(
                                 f'WallStructureIndex {sttype} not loaded in Track.WallL at line {expression.Line}, column {expression.Column} in file {expression.File}')
-                        elif dir > 0:
+                        elif dir.value > 0:
                             logger.error(
                                 f'WallStructureIndex {sttype} not loaded in Track.WallR at line {expression.Line}, column {expression.Column} in file {expression.File}')
                         else:
@@ -2119,13 +2119,13 @@ class Parser7:
                         sttype = 0
 
                     # 구조체 존재 여부 확인
-                    if (dir < 0 and sttype not in data.Structure.DikeL) or \
-                            (dir > 0 and sttype not in data.Structure.DikeR) or \
-                            (dir == 0 and (sttype not in data.Structure.DikeL and sttype not in data.Structure.DikeR)):
-                        if dir < 0:
+                    if (dir.value < 0 and sttype not in data.Structure.DikeL) or \
+                            (dir.value > 0 and sttype not in data.Structure.DikeR) or \
+                            (dir.value == 0 and (sttype not in data.Structure.DikeL and sttype not in data.Structure.DikeR)):
+                        if dir.value < 0:
                             logger.error(
                                 f'DikeStructureIndex {sttype} not loaded in Track.DikeL at line {expression.Line}, column {expression.Column} in file {expression.File}')
-                        elif dir > 0:
+                        elif dir.value > 0:
                             logger.error(
                                 f'DikeStructureIndex {sttype} not loaded in Track.DikeR at line {expression.Line}, column {expression.Column} in file {expression.File}')
                         else:

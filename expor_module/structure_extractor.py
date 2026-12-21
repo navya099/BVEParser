@@ -71,8 +71,8 @@ class StructureExtractor:
             if elem is None:
                 continue
             # Single-track poles are mirrored about their insertion anchor;
-            # multi-track poles use the documented 3.8m offset multiplier.
-            lateral = 0.0 if pole.Mode == 0 else 3.8 * pole.Location
+            # multi-track poles move left by 3.8m per Location unit (OpenBVE Pole.Create).
+            lateral = 0.0 if pole.Mode == 0 else -3.8 * pole.Location
             add('pole', key, pole.Type, defs.Poles.get(pole.Mode), elem, lateral)
 
         for form in getattr(block, 'Forms', []) or []:

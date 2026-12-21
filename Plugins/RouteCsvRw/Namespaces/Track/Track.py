@@ -149,8 +149,8 @@ class Parser7:
                             logger.error(f'CantInMillimeters is invalid in {command} at line {expression.Line}'
                                          f', column {expression.Column} in file {expression.File}')
                         cant = 0.0
-                else:
-                    cant *= 0.001
+                    else:
+                        cant *= 0.001
                 current_rail.CurveCant = cant
                 data.Blocks[block_index].Rails[idx] = current_rail
 
@@ -1386,7 +1386,7 @@ class Parser7:
                                          f"column {expression.Column} in file {expression.File}")
                             dep = -1.0
                 passalarm = 0
-                if len(arguments) > 4 and len(arguments[3]) > 0:
+                if len(arguments) >= 4 and len(arguments[3]) > 0:
                     success, passalarm = NumberFormats.try_parse_int_vb6(arguments[3])
                     if not success:
                         logger.error(f"PassAlarm is invalid in Track.Sta at line {expression.Line},"
@@ -1394,12 +1394,12 @@ class Parser7:
                         passalarm = 0
 
                 door = Direction.Both
-                if len(arguments) > 5 and len(arguments[4]) > 0:
+                if len(arguments) >= 5 and len(arguments[4]) > 0:
                     door = self.find_direction(arguments[4], "Track.Sta", False, expression.Line, expression.File)
                     if door == Direction.Invalid:
                         door = Direction.Both
                 stop = 0
-                if len(arguments) > 6 and len(arguments[5]) > 0:
+                if len(arguments) >= 6 and len(arguments[5]) > 0:
                     success, stop = NumberFormats.try_parse_int_vb6(arguments[5])
                     if not success:
                         logger.error(f"ForcedRedSignal is invalid in Track.Sta at line {expression.Line},"
@@ -1446,7 +1446,7 @@ class Parser7:
                         logger.error(f'StopDuration is invalid in Track.Sta at line {expression.Line},'
                                      f"column {expression.Column} in file {expression.File}")
                         halt = 15.0
-                elif halt < 0:
+                if halt < 0:
                     logger.error(
                         f'StopDuration is expected to be non-negative in Track.Sta at line  {expression.Line},'
                         f"column {expression.Column} in file {expression.File}")
@@ -1454,7 +1454,7 @@ class Parser7:
                     halt = 5.0
                 jam = 100.0
                 if len(arguments) >= 10 and len(arguments[9]) > 0:
-                    success, jam = NumberFormats.try_parse_double_vb6(arguments[8])
+                    success, jam = NumberFormats.try_parse_double_vb6(arguments[9])
                     if not success:
                         logger.error(f'PassengerRatio is invalid in Track.Sta at line {expression.Line},'
                                      f"column {expression.Column} in file {expression.File}")
@@ -1477,7 +1477,7 @@ class Parser7:
                                              f"column {expression.Column} in file {expression.File}")
                             else:
                                 radius = 30.0
-                                arrsnd = self.Plugin.CurrentHost.register_sound(f, radius)
+                                depsnd = self.Plugin.CurrentHost.register_sound(f, radius)
                 tdt, tnt = None, None
                 if not preview_only:
                     ttidx = 0

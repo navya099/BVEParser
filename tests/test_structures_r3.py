@@ -84,7 +84,7 @@ class Structures(unittest.TestCase):
         records = BVEExporter(str(self.base/'out')).extract_structure(data,route)
         poles = [r for r in records if r.category=='pole']
         self.assertEqual([(r.starting_distance,r.rail_key) for r in poles],[(100,0),(100,1)])
-        self.xyz(poles[0],(0,0,0)); self.xyz(poles[1],(11.6,0,0))
+        self.xyz(poles[0],(0,0,0)); self.xyz(poles[1],(-3.6,0,0))
         self.assertTrue(data.Blocks[4].RailPole[0].Exists)
         self.assertFalse(data.Blocks[6].RailPole[0].Exists)
         self.assertIsNot(data.Blocks[4].RailPole[0],data.Blocks[5].RailPole[0])

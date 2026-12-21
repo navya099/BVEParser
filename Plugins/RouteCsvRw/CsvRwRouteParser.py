@@ -36,7 +36,7 @@ from OpenBveApi.Math.Math import NumberFormats
 
 
 class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Parser8, Parser9, Parser10, Parser11):
-    EnabledHacks: CompatabilityHacks = None
+    EnabledHacks: CompatabilityHacks = CompatabilityHacks()
 
     def __init__(self):
         super().__init__()
@@ -55,6 +55,8 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
     def parse_route(self, file_name: str, is_rw: bool, encoding: str, train_path: str,
                     object_path: str, sound_path: str, preview_only: bool, host_plugin: Plugin):
         self.Plugin = host_plugin
+        # hacks are per route, never carried over from the previous one
+        Parser.EnabledHacks = CompatabilityHacks()
 
         self.CurrentRoute = host_plugin.CurrentRoute
 
@@ -165,7 +167,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
         self.CurrentRoute.Tracks[0].Direction = TrackDirection.Forwards
         self.CurrentRoute.Stations: List[RouteStation] = []
 
-        data.RequestStops = List[StopRequest]
+        data.RequestStops = []
         progress_factor = 0.3333 if len(expressions) == 0 else 0.3333 / len(expressions)
         # process non-track namespaces
         # Check for any special-cased fixes we might need
@@ -265,10 +267,10 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                     command_indices, command = self.find_indices(command, expressions[j])
 
                     # process command
-                    if not command.isspace():
+                    if command and not command.isspace():
                         period = command.find('.')
                         name_space = ''
-                        if period != 1:
+                        if period != -1:
                             name_space = command[:period].lower()
                             command = command[period + 1:]
                         command = command.lower()
@@ -391,10 +393,10 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                         command = command.replace('.Void', '')
 
                     # process command
-                    if not command.isspace():
+                    if command and not command.isspace():
                         period = command.find('.')
                         name_space = ''
-                        if period != 1:
+                        if period != -1:
                             name_space = command[:period].lower()
                             command = command[period + 1:]
                         if name_space.lower().startswith('signal'):
@@ -421,7 +423,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                                         command = command[period + 1:]
                                         parsed_command, success = Util.try_parse_enum(TrackCommand, command)
                                         if success:
-                                            self.parse_track_command(command, arguments, file_name,
+                                            self.parse_track_command(parsed_command, arguments, file_name,
                                                                             unit_of_length,
                                                                             expressions[j], data, block_index,
                                                                             preview_only, self.IsRW)

@@ -102,6 +102,15 @@ class Parser8:
                               self.CurrentRoute.Tracks[0].Elements[n].WorldSide)
             self.CurrentRoute.Tracks[0].Elements[n].StartingTrackPosition = starting_distance
 
+            # turn
+            if data.Blocks[i].Turn != 0.0:
+                ag = -math.atan(data.Blocks[i].Turn)
+                direction.rotate(math.cos(ag), math.sin(ag))
+                world_track_element.WorldDirection.rotate_plane(math.cos(ag), math.sin(ag))
+                world_track_element.WorldSide.rotate_plane(math.cos(ag), math.sin(ag))
+                world_track_element.WorldUp = Vector3.cross(world_track_element.WorldDirection,
+                                                            world_track_element.WorldSide)
+
             # Pitch
             self.CurrentRoute.Tracks[0].Elements[n].Pitch = data.Blocks[i].Pitch
 
@@ -165,8 +174,7 @@ class Parser8:
                             direction2.rotate(math.cos(-a), math.sin(-a))
                         if data.Blocks[i + 1].Turn != 0.0:
                             ag = -math.atan(data.Blocks[i + 1].Turn)
-                            cosag = math.cos(ag)
-                            sinag = math.sin(ag)
+                            direction2.rotate(math.cos(ag), math.sin(ag))
                         a2 = 0.0
                         # double c2 = Data.BlockInterval;
                         # double h2 = 0.0;
@@ -212,8 +220,8 @@ class Parser8:
                         r = Vector3(pos2.x - pos.x, pos2.y - pos.y, pos2.z - pos.z)
                         r.normalize()
                         RailTransformation.Z = r
-                        RailTransformation.X = Vector3(r.z, 0.0, -r.x)
-                        self.normalize(RailTransformation.X.x, RailTransformation.X.z)
+                        side_x, side_z = self.normalize(r.z, -r.x)
+                        RailTransformation.X = Vector3(side_x, 0.0, side_z)
                         RailTransformation.Y = Vector3.cross(RailTransformation.Z, RailTransformation.X)
                         planar = math.atan(data.Blocks[i + 1].Rails[railKey].MidPoint.x / c)
                         updown = math.atan(data.Blocks[i + 1].Rails[railKey].MidPoint.y / c)
@@ -241,5 +249,9 @@ class Parser8:
 
             if a != 0.0:
                 direction.rotate(math.cos(-a), math.sin(-a))
+
+        # 배열을 두 배씩 늘리며 생긴 여분 요소 제거
+        for track in self.CurrentRoute.Tracks.values():
+            del track.Elements[current_track_length:]
 
         return data

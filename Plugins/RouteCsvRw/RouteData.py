@@ -83,6 +83,7 @@ class RouteData:
             for i in range(len(self.Blocks), toindex + 1):
                 self.Blocks.append(Block(preview_only, track_state=clone_track_state(self.Blocks[i - 1].CurrentTrackState)))
                 if not preview_only:
+                    self.Blocks[i].Background = -1  # 이 블록에서 배경이 바뀌지 않음
                     self.Blocks[i].Cycle = self.Blocks[i - 1].Cycle
                     self.Blocks[i].Height = float('nan')
                 self.Blocks[i].RailCycles = self.Blocks[i - 1].RailCycles

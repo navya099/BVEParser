@@ -7,16 +7,24 @@ class NumberFormats:
     def try_parse_double_vb6(expression: str, unit_factors: list[float] = None)\
             -> tuple[bool, float]:
         def parse_single(s: str) -> float | None:
-            try:
-                return float(s.strip().lower().replace("d", "e"))
-            except ValueError:
+            # VB6 처럼 뒤에 붙은 문자는 무시한다 ("100m" -> 100). 대시 문자는 음수 부호로 본다
+            s = NumberFormats.trim_inside(s).lower().replace("d", "e")
+            if s[:1] in ('\ufffd', '\u2014', '\u2013'):
+                s = '-' + s[1:]
+            if s.lstrip('+-')[:1] not in tuple('0123456789.'):
                 return None
+            for n in range(len(s), 0, -1):
+                try:
+                    return float(s[:n])
+                except ValueError:
+                    continue
+            return None
 
         # 기본 값
         value = 0.0
 
         # 단순한 숫자 하나일 때
-        parsed = parse_single(expression)
+        parsed = parse_single(expression) if unit_factors is None or ':' not in expression else None
         if parsed is not None:
             if unit_factors:
                 value = parsed * unit_factors[-1]
@@ -53,6 +61,7 @@ class NumberFormats:
                 continue
         return False, 0.0
 
+    @staticmethod
     def try_parse_int_vb6(expression: str) -> tuple[bool, int]:
         """Parses an integer formatted as a Visual Basic 6 string."""
         expression = NumberFormats.trim_inside(expression)

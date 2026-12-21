@@ -388,7 +388,6 @@ class Parser1:
     def preprocess_sort_by_track_position(self, unitfactors: List[float], expressions: List[Expression]):
 
         p = []
-        n = 0
         a = -1.0
         number_check = not self.IsRW
 
@@ -398,28 +397,24 @@ class Parser1:
                 if expressions[i].Text.startswith('[') and expressions[i].Text.endswith(']'):
                     s = expressions[i].Text[1:-1].strip()
                     number_check = s.lower() == "railway"
-            if number_check:
-                try:
-                    x = float(expressions[i].Text)
-                    x += expressions[i].TrackPositionOffset
-                    if x >= 0.0:
-                        if self.Plugin.CurrentOptions.EnableBveTsHacks:
-                            match os.path.basename(expressions[i].File.lower()):
-                                case "balloch - dumbarton central special nighttime run.csv":
-                                    pass
-                                case "balloch - dumbarton central summer 2004 morning run.csv":
-                                    if x != 0 or a != 4125:
-                                        # Misplaced comma in the middle of the line causes this to be interpreted as a track position
-                                        a = x
-                                case _:  # 기본 동작(c# default)
-                                    a = x
-                        else:
-                            a = x
-                    else:
-                        logger.error(
-                            f'Negative track position encountered at line {str(expressions[i].Line)}, column {str(expressions[i].Column)} in file {expressions[i].File}')
-                except ValueError as ex:
-                    p.append(PositionedExpression(a, expressions[i]))
+            success, x = (NumberFormats.try_parse_double(expressions[i].Text, unitfactors)
+                          if number_check else (False, 0.0))
+            if not success:
+                # 측점이 아닌 표현식은 모두 유지한다 (RW 의 [Railway] 이외 구간 포함)
+                p.append(PositionedExpression(a, expressions[i]))
+                continue
+            x += expressions[i].TrackPositionOffset
+            if x < 0.0:
+                logger.error(
+                    f'Negative track position encountered at line {expressions[i].Line}, column {expressions[i].Column} in file {expressions[i].File}')
+                continue
+            # Misplaced comma in the middle of the line causes this to be interpreted as a track position
+            if (self.Plugin.CurrentOptions.EnableBveTsHacks and x == 0 and a == 4125 and
+                    os.path.basename(expressions[i].File.lower()) in (
+                        "balloch - dumbarton central special nighttime run.csv",
+                        "balloch - dumbarton central summer 2004 morning run.csv")):
+                continue
+            a = x
         p.sort(key=lambda e: e.track_position)
         a = -1.0
         e = []  # Expression 객체를 담을 리스트

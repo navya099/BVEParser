@@ -4,6 +4,14 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-21 — 브랜치 통합, 원본 파서와의 차이 수정 (Windows·실제 루트 확인 필요)
+- `exporter_module`, `reverse-mode` 브랜치를 통합. 나머지 브랜치는 이미 main에 포함되어 있었음.
+- 역방향 루트: `--reverse`(CUI) 또는 체크박스(GUI)로 저장 폴더에 `route_reversed.csv` 출력. 미리보기: `--preview`.
+- 역방향에서 변환하지 않는 항목: 신호, 구간(Section), 트랜스폰더, 행선 변경, Crack, Brightness, 역 시각표·통과 경보·음향.
+- **좌표가 바뀔 수 있는 수정**: `.Turn` 반영, `Options.UnitOfLength`/`BlockLength` 단위 적용, 측선 캔트 단위(mm→m), 다선 전주의 좌우 부호.
+- 파서: `Options.CantBehavior`, `.Sta` 인수 위치, `HH.MMSS` 시각, RW의 [Railway] 외 구역 유지, `명령 (인수)` 형식에서 인수 끝 두 글자가 잘리던 문제, RW에서 `EnableBveTsHacks` 사용 시 중단되던 문제.
+- 미구현: `$Chr`/`$Rnd`/`$Sub`/`$If`, Cycle·Train 네임스페이스.
+
 ## - 2026-12-10 — R6-C large-route optimization (Windows validation pending)
 - R6-B user validation complete; frozen baseline.
 - Bulk DXF vertices, conservative independent state copies, unnecessary transformation elimination, and global route-reference cleanup.

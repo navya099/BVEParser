@@ -17,10 +17,23 @@ BVE는 일본에서 개발된 열차 시뮬레이터이며, 다양한 사용자 
 ## 📦 주요 기능
 
 - BVE CSV / RW 파일 파싱
-- 
 - 표현식(Expression) 분리 및 정렬
 - 단위 변환 및 트랙 위치 추적 처리
 - 구조화된 객체지향 코드 구성
+- 선형·구조물·역 정보 추출 (TXT, CSV, JSON, DXF, LandXML)
+- 역방향 루트 생성
+
+## ▶️ 실행
+
+```bash
+pip install -r requirements.txt
+python main_GUI.py
+python main_cui.py route.csv -o 저장폴더              # 추출
+python main_cui.py route.csv -o 저장폴더 --reverse    # route_reversed.csv 추가 출력
+python main_cui.py route.csv -o 저장폴더 --preview    # 구조물 없이 선형만
+```
+
+테스트는 파일별로 실행합니다: `python tests/test_reverse.py`
 
 ---
 

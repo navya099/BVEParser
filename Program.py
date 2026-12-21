@@ -1,33 +1,47 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 from loggermodule import logger
 from LoadingR import Loading
+
 
 class Program(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BVE Parser for Python")
-        self.geometry("500x200")
-
+        self.geometry("500x275")
+        self.loading = None
+        self.dxf_detail = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(self, text="상세 평면 및 종단 DXF 추가 출력 (R5)",
+                        variable=self.dxf_detail).pack(pady=5)
+        self.encoding = tk.StringVar(self, value="자동 감지")
+        encoding_row = ttk.Frame(self)
+        encoding_row.pack(pady=3)
+        ttk.Label(encoding_row, text="루트 인코딩:").pack(side="left")
+        ttk.Combobox(encoding_row, textvariable=self.encoding, state="readonly", width=18,
+                     values=("자동 감지", "utf-8", "cp949", "euc_kr", "cp932", "shift_jis",
+                             "utf-16", "utf-16-le", "utf-16-be", "utf-32", "cp1252", "euc_jp")).pack(side="left")
         self.new_task_button = tk.Button(self, text="파일 열기", command=self.file_open)
         self.new_task_button.pack(pady=10)
-
         self.exit_button = tk.Button(self, text="종료", command=self.close_application)
         self.exit_button.pack(pady=10)
-
-        self.progress = ttk.Progressbar(self, orient="horizontal", length=400, mode="determinate")
+        self.progress = ttk.Progressbar(self, orient="horizontal", length=400,
+                                        mode="determinate", maximum=100)
         self.progress.pack(pady=5)
-
-        self.status = tk.Label(self, text="대기 중...")
+        self.status = tk.Label(self, text="대기 중...", wraplength=460)
         self.status.pack()
-
+        self.protocol("WM_DELETE_WINDOW", self.close_application)
         logger.info('MainWindow 초기화 완료')
 
     def file_open(self):
-        self.new_task_button.config(state="disabled")
-        loading = Loading(self.progress, self.status, self.new_task_button)
-        loading.run()
+        if self.loading is not None and self.loading.busy:
+            return
+        self.loading = Loading(self.progress, self.status, self.new_task_button,
+                               dxf_detail=self.dxf_detail.get(),
+                               encoding=None if self.encoding.get() == "자동 감지" else self.encoding.get())
+        self.loading.run()
 
     def close_application(self):
-        self.quit()
+        if self.loading is not None and self.loading.busy:
+            messagebox.showinfo("작업 진행 중", "작업이 끝난 뒤 종료해 주세요.", parent=self)
+            return
         self.destroy()

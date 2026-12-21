@@ -1,10 +1,10 @@
 import sys
-from enum import Enum
+from enum import Enum, IntEnum
 from loggermodule import logger
 
 INT_MAX_VALUE = 2**31 - 1
 
-class Direction(Enum):
+class Direction(IntEnum):
     Left = -1
     Both = 0
     Right = 1

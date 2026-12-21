@@ -1,66 +1,148 @@
-import threading
-import time
+"""Shared route loading and export service. No GUI dependencies here."""
+import logging
 import os
+import threading
+from pathlib import Path
 
 from RouteViewer.System.Host import Host
 from OpenBveApi.System.BaseOptions import BaseOptions
 from Plugins.RouteCsvRw.Plugin import Plugin
 from RouteManager2.CurrentRoute import CurrentRoute
 from OpenBveApi.System.TextEncoding import TextEncoding
+from OpenBveApi.System.Path import Path as BVEPath
+
+logger = logging.getLogger(__name__)
+
 
 class RouteLoader:
-    """GUI/CUI 공용 루트 로더"""
-    def __init__(self, path: str):
-        self.path = path
+    """One route per instance. Call close() after loading/exporting."""
+
+    def __init__(self, path: str, *, encoding=None):
+        self.path = os.path.abspath(os.path.expanduser(os.fspath(path)))
+        self.requested_encoding = encoding
+        self.encoding = None
         self.plugin = Plugin()
         self.plugin.CurrentProgress = 0.0
         self.current_route = CurrentRoute()
         self.host = Host()
         self.options = BaseOptions()
+        self._started = False
+        self._plugin_active = False
+        self._loaded = False
+        self._closed = False
 
     def load(self, progress_callback=None):
-        """
-        루트 로드
-        :param progress_callback: 진행률(0~100) 콜백 함수
-        :return: 성공여부(bool), 에러메시지(str or None)
-        """
+        """Return (success, error). Callback may run on a worker thread."""
+        if self._started or self._closed:
+            return False, "이미 사용한 로더입니다. 새 RouteLoader를 생성하세요."
+        self._started = True
+        stop = threading.Event()
+        monitor = None
+        last = -1
+
+        def report(percent):
+            nonlocal last
+            if progress_callback is None or percent <= last:
+                return
+            last = percent
+            try:
+                progress_callback(percent)
+            except Exception:
+                logger.exception("진행률 콜백 오류")
+
+        def poll():
+            while not stop.is_set():
+                try:
+                    percent = max(0, min(99, int(self.plugin.CurrentProgress * 100)))
+                    report(percent)
+                except (TypeError, ValueError, OverflowError):
+                    pass
+                stop.wait(0.1)
+
         try:
+            report(0)
+            if not os.path.isfile(self.path):
+                return False, f"루트 파일이 없습니다: {self.path}"
+            self._plugin_active = True
             self.plugin.load(self.host, None, self.options, None)
-
-            if not self.plugin.CanLoadRoute(self.path):
-                self.plugin.Unload()
-                return False, "유효하지 않은 루트 파일입니다."
-
-            encoding = TextEncoding.get_system_encoding_from_file(self.path)
-            object_path = os.path.join(RouteLoader.get_railway_folder(self.path), "Object")
-
-            # 진행률 갱신 스레드
-            def progress_thread():
-                while self.plugin.CurrentProgress < 1.0:
-                    if progress_callback:
-                        progress_callback(int(self.plugin.CurrentProgress * 100))
-                    time.sleep(0.1)
-                if progress_callback:
-                    progress_callback(100)
-
-            threading.Thread(target=progress_thread, daemon=True).start()
-
-            result = self.plugin.LoadRoute(self.path, encoding, '', object_path, '', False, self.current_route)
-            return result, None if result else "루트 로딩 실패"
-
+            valid = (self.plugin.CanLoadRoute(self.path, self.requested_encoding)
+                     if self.requested_encoding else self.plugin.CanLoadRoute(self.path))
+            if not valid:
+                return False, str(getattr(self.plugin, 'LastException', None) or "유효하지 않은 루트 파일입니다.")
+            self.encoding = getattr(self.plugin, 'route_encoding', None) or TextEncoding.get_system_encoding_from_file(self.path)
+            object_path = BVEPath.resolve_reference(self.get_railway_folder(self.path), "Object")
+            if progress_callback is not None:
+                monitor = threading.Thread(target=poll, name="BVE-progress", daemon=True)
+                monitor.start()
+            self._loaded = bool(self.plugin.LoadRoute(
+                self.path, self.encoding, '', object_path, '', False, self.current_route
+            ))
+            return self._loaded, None if self._loaded else str(getattr(self.plugin, "LastException", None) or "루트 로딩 실패")
         except Exception as ex:
-            return False, str(ex)
+            logger.exception("루트 로딩 오류")
+            return False, str(ex) or type(ex).__name__
+        finally:
+            stop.set()
+            if monitor is not None and monitor.ident is not None:
+                monitor.join()
+            if self._loaded:
+                report(100)
+            else:
+                self.close()
+
+    def export(self, output_dir, *, dxf_detail=False):
+        """Export the loaded route using the original BVEExporter contract."""
+        if not self._loaded or self._closed:
+            return False, "먼저 루트를 정상적으로 로딩해야 합니다."
+        if not output_dir:
+            return False, "저장 경로가 지정되지 않았습니다."
+        try:
+            route_data = getattr(self.current_route, "route_data", None)
+            if route_data is None:
+                return False, "데이터(ParsedData)를 찾을 수 없습니다."
+            output_dir = os.path.abspath(os.path.expanduser(os.fspath(output_dir)))
+            os.makedirs(output_dir, exist_ok=True)
+            # Lazy import: parsing-only mode does not require the exporter.
+            from expor_module.exporter import BVEExporter
+            exporter = BVEExporter(output_dir=output_dir)
+            if dxf_detail:
+                from expor_module.writers import DEFAULT_FORMATS
+                result = exporter.extract_and_save(route_data, self.current_route,
+                    formats=(*DEFAULT_FORMATS, "dxf_detail"))
+            else:
+                result = exporter.extract_and_save(route_data, self.current_route)
+            return bool(result), None if result else "데이터 추출 실패"
+        except Exception as ex:
+            logger.exception("데이터 추출 오류")
+            return False, str(ex) or type(ex).__name__
+
+    def close(self):
+        """Release the plugin once, after export (or after a failed load)."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._plugin_active:
+            self._plugin_active = False
+            try:
+                self.plugin.Unload()
+            except Exception:
+                logger.exception("플러그인 종료 오류")
 
     @staticmethod
     def get_railway_folder(route_file: str) -> str:
-        folder = os.path.dirname(route_file)
-        while folder:
-            railway = os.path.join(folder, "Railway")
-            if os.path.isdir(railway) and any(os.scandir(railway)):
-                return railway
-            parent = os.path.dirname(folder)
-            if parent == folder:
-                break
-            folder = parent
-        # fallback
-        return os.path.dirname(route_file)
+        folder = Path(os.path.abspath(os.path.expanduser(os.fspath(route_file)))).parent
+        ancestors = (folder, *folder.parents)
+        # First prefer an actual Railway ancestor or an alternate root with Route/Object.
+        for candidate in ancestors:
+            if candidate.name.casefold() == "railway" or (
+                os.path.isdir(BVEPath.resolve_reference(candidate, "Route")) and
+                os.path.isdir(BVEPath.resolve_reference(candidate, "Object"))
+            ):
+                return str(candidate)
+        # Then try a nearby sibling Railway directory, as in the original loader.
+        for candidate in ancestors:
+            railway = BVEPath.resolve_reference(candidate, "Railway")
+            if os.path.isdir(BVEPath.resolve_reference(railway, "Object")):
+                return str(railway)
+        # Preserve fallback for routes outside a standard Railway tree.
+        return str(folder)

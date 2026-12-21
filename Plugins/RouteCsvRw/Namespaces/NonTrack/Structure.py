@@ -42,6 +42,24 @@ class Parser10:
                                     data.Structure.RailObjects.Add(command_indices[0], obj, 'RailStructure')
                             else:
                                 self.railtypeCount += 1
+            case (StructureCommand.WallL | StructureCommand.WallR |
+                  StructureCommand.DikeL | StructureCommand.DikeR |
+                  StructureCommand.FormL | StructureCommand.FormR |
+                  StructureCommand.FormCL | StructureCommand.FormCR |
+                  StructureCommand.RoofL | StructureCommand.RoofR |
+                  StructureCommand.RoofCL | StructureCommand.RoofCR):
+                if preview_only:
+                    return data
+                index = command_indices[0]
+                if index < 0 or not arguments or Path.contains_invalid_chars(arguments[0]):
+                    logger.error(f'Invalid structure declaration: {command.name}({index})')
+                    return data
+                success, path = self.locate_object(arguments[0], self.ObjectPath)
+                if success:
+                    getattr(data.Structure, command.name).Add(index, path, command.name)
+                else:
+                    self.missingObjectCount += 1
+                    logger.error(f'Object not found: {arguments[0]} ({command.name})')
             case StructureCommand.Pole:
                 if command_indices[0] < 0:
                     logger.error(f'AdditionalRailsCovered is expected to be non-negative in {command} at line '

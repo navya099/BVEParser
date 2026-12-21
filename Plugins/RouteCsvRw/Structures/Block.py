@@ -7,7 +7,7 @@ from OpenBveApi.Routes.TrackElement import TrackElement
 
 
 class Block:
-    def __init__(self, preview_only):
+    def __init__(self, preview_only, *, track_state=None):
         self.Background: int = 0
         self.BrightnessChanges: List['Brightness'] = []
         self.Fog: 'Fog' = None
@@ -34,7 +34,7 @@ class Block:
         self.DestinationChanges: List['DestinationEvent'] = []
         self.PointsOfInterest: List['PointOfInterest'] = []
         self.HornBlows: List['HornBlowEvent'] = []
-        self.CurrentTrackState: TrackElement = TrackElement()
+        self.CurrentTrackState: TrackElement = TrackElement() if track_state is None else track_state
         self.Pitch: float = 0.0
         self.Turn: float = 0.0
         self.Station: int = -1

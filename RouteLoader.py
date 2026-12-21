@@ -17,9 +17,14 @@ logger = logging.getLogger(__name__)
 class RouteLoader:
     """One route per instance. Call close() after loading/exporting."""
 
-    def __init__(self, path: str, *, encoding=None):
+    def __init__(self, path: str, *, encoding=None, reverse=False, preview_only=False):
+        """reverse: export() 때 역방향 루트 CSV 도 만든다. preview_only: 구조물 없이 선형만 읽는다."""
+        if reverse and preview_only:
+            raise ValueError("역방향 루트 생성은 미리보기 모드와 함께 사용할 수 없습니다.")
         self.path = os.path.abspath(os.path.expanduser(os.fspath(path)))
         self.requested_encoding = encoding
+        self.reverse = reverse
+        self.preview_only = preview_only
         self.encoding = None
         self.plugin = Plugin()
         self.plugin.CurrentProgress = 0.0
@@ -75,7 +80,7 @@ class RouteLoader:
                 monitor = threading.Thread(target=poll, name="BVE-progress", daemon=True)
                 monitor.start()
             self._loaded = bool(self.plugin.LoadRoute(
-                self.path, self.encoding, '', object_path, '', False, self.current_route
+                self.path, self.encoding, '', object_path, '', self.preview_only, self.current_route
             ))
             return self._loaded, None if self._loaded else str(getattr(self.plugin, "LastException", None) or "루트 로딩 실패")
         except Exception as ex:
@@ -111,7 +116,13 @@ class RouteLoader:
                     formats=(*DEFAULT_FORMATS, "dxf_detail"))
             else:
                 result = exporter.extract_and_save(route_data, self.current_route)
-            return bool(result), None if result else "데이터 추출 실패"
+            if not result:
+                return False, "데이터 추출 실패"
+            if self.reverse:
+                from Plugins.RouteCsvRw.reverseclass.reverseroute import RouteReverser
+                RouteReverser(route_data, self.current_route).save(
+                    os.path.join(output_dir, "route_reversed.csv"))
+            return True, None
         except Exception as ex:
             logger.exception("데이터 추출 오류")
             return False, str(ex) or type(ex).__name__

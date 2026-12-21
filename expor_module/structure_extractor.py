@@ -61,7 +61,7 @@ class StructureExtractor:
                 if direction in (0, 1):
                     add(category, key, obj.object_type, obj.right_objects, elem)
 
-        for key, pole in enumerate(getattr(block, 'RailPole', [])):
+        for key, pole in (getattr(block, 'RailPole', None) or {}).items():
             interval = pole.Interval
             if not pole.Exists or not math.isfinite(interval) or interval <= 0 or not math.isfinite(pole.Location):
                 continue

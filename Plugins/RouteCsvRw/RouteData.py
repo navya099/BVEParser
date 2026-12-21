@@ -1,3 +1,4 @@
+from .ObjectDictionary import BackgroundDictionary
 from .Structures.Block import Block
 from .Structures.Route.Rail import Rail
 from Plugins.RouteCsvRw.Structures.StructureData import StructureData
@@ -83,7 +84,7 @@ class RouteData:
                 self.Blocks.append(Block(preview_only, track_state=clone_track_state(self.Blocks[i - 1].CurrentTrackState)))
                 if not preview_only:
                     self.Blocks[i].Cycle = self.Blocks[i - 1].Cycle
-                    self.Blocks[i].Height = 0.0
+                    self.Blocks[i].Height = float('nan')
                 self.Blocks[i].RailCycles = self.Blocks[i - 1].RailCycles
                 self.Blocks[i].RailType = [0] * len(self.Blocks[i - 1].RailType)
                 if not preview_only:
@@ -117,10 +118,20 @@ class RouteData:
                                 )
                     self.Blocks[i].Rails[key] = rail
                 if not preview_only:
-                    previous = self.Blocks[i - 1]
-                    self.Blocks[i].RailWall = {k: v.clone() for k, v in previous.RailWall.items()}
-                    self.Blocks[i].RailDike = {k: v.clone() for k, v in previous.RailDike.items()}
-                    self.Blocks[i].RailPole = [copy.copy(p) for p in previous.RailPole]
+                    self.Blocks[i].RailWall = {}
+                    for key, wall in self.Blocks[i - 1].RailWall.items():
+                        if wall is None or not wall.exists:
+                            continue
+                        self.Blocks[i].RailWall[key] = wall.clone()
+
+                    self.Blocks[i].RailDike = {}
+                    for key, dike in self.Blocks[i - 1].RailDike.items():
+                        if dike is None or not dike.exists:
+                            continue
+                        self.Blocks[i].RailDike[key] = dike.clone()
+
+                    self.Blocks[i].RailPole = {
+                        key: copy.copy(pole) for key, pole in self.Blocks[i - 1].RailPole.items()}
 
                 self.Blocks[i].Pitch = self.Blocks[i - 1].Pitch
 

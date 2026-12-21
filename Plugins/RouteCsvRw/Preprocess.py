@@ -15,7 +15,7 @@ class Parser1:
     def __init__(self):
         super().__init__()  # 💡 중요!
     def preprocess_split_into_expressions(self, file_name, lines, allow_rw_route_description,
-                                          track_position_offset=0.0):
+                                          track_position_offset=0.0) -> list[Expression]:
         expressions = []  # 기본 생성자를 사용할 경우
         e = 0
         # full-line rw comments
@@ -149,7 +149,7 @@ class Parser1:
                     expressions.append(Expression(file_name, t, i + 1, c + 1, track_position_offset))
         return expressions
 
-    def preprocess_chr_rnd_sub(self, file_name, encoding, expressions):
+    def preprocess_chr_rnd_sub(self, file_name: str, encoding: str, expressions: list[Expression]):
         subs = []
         source_encodings = {os.path.abspath(file_name): encoding}
         open_ifs = 0
@@ -360,7 +360,7 @@ class Parser1:
                                         expressions.pop(i)
                                     else:
                                         # 표현식이 있으면 교체
-                                        expressions = expressions[:i] + expr + expressions[i + 1:]
+                                        expressions[i:i+1] = expr
                                     i -= 1
                                     continue_with_next_expression = True
 
@@ -380,15 +380,12 @@ class Parser1:
             i += 1
         # handle comments introduced via chr, rnd, sub
         # 기존 expressions 리스트에서 주석과 빈 줄 제거
-        expressions = [
+        expressions[:] = [
             expr for expr in expressions
             if expr.Text.strip() and not expr.Text.strip().startswith(';')
         ]
 
-        return expressions
-
-    def preprocess_sort_by_track_position(self, unitfactors: List[float],
-                                          expressions: List[Expression]) -> List[Expression]:
+    def preprocess_sort_by_track_position(self, unitfactors: List[float], expressions: List[Expression]):
 
         p = []
         n = 0
@@ -436,6 +433,5 @@ class Parser1:
 
             e.append(pe.expression)
 
-        expressions = e
-
-        return expressions
+        # in-place 교체: 호출자가 가진 리스트 객체를 그대로 갱신
+        expressions[:] = e

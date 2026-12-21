@@ -14,7 +14,7 @@ class Parser8:
     def __init__(self):
         super().__init__()  # 💡 중요!
 
-    def apply_route_data(self, filename: str, data: RouteData, preview_only: bool) -> RouteData:
+    def apply_route_data(self, filename: str, data: RouteData, preview_only: bool):
 
         last_block = int(math.floor((data.TrackPosition + 600.0) / data.BlockInterval + 0.001) + 1)
         if abs(data.Blocks[len(data.Blocks) - 1].CurrentTrackState.CurveRadius) < 300:

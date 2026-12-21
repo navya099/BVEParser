@@ -51,7 +51,7 @@ class Parser7:
 
     def parse_track_command(self, command: TrackCommand, arguments: list[str], filename: str,
                             unit_of_length: list[float], expression: Expression, data: RouteData, block_index: int,
-                            preview_only: bool, is_rw: bool, rail_index: int = 0) -> RouteData:
+                            preview_only: bool, is_rw: bool, rail_index: int = 0):
         match command:
             case TrackCommand.RailStart | TrackCommand.Rail:
                 idx = 0
@@ -61,12 +61,12 @@ class Parser7:
                         logger.error(f'RailIndex is invalid in {command} at line '
                                      f'{expression.Line} , column {expression.Column}'
                                      f' in file {expression.File}')
-                        return data
+                        return
                 if idx < 1:
                     logger.error(f'RailIndex is expected to be positive in {command} at line '
                                  f'{expression.Line} , column {expression.Column}'
                                  f' in file {expression.File}')
-                    return data
+                    return
                 if command == TrackCommand.RailStart:
                     if idx in data.Blocks[block_index].Rails and data.Blocks[block_index].Rails[idx].RailStarted:
                         logger.error(
@@ -162,17 +162,17 @@ class Parser7:
                         logger.error(f'RailIndex {idx} is invalid in {command} at line '
                                      f'{expression.Line} , column {expression.Column}'
                                      f' in file {expression.File}')
-                        return data
+                        return
                 if idx == 0:
                     logger.error(f'The command {command} is invalid for Rail 0 at line '
                                  f'{expression.Line} , column {expression.Column}'
                                  f' in file {expression.File}')
-                    return data
+                    return
                 if idx < 0 or idx not in data.Blocks[block_index].Rails \
                         or not data.Blocks[block_index].Rails[idx].RailStarted:
                     logger.error(f'RailIndex {idx} references a non-existing rail in {command} at line '
                                  f'{expression.Line} , column {expression.Column} in file {expression.File}')
-                    return data
+                    return
                 if idx not in data.Blocks[block_index].Rails:
                     data.Blocks[block_index].Rails[idx] = Rail(2.0, 1.0)
 
@@ -1905,17 +1905,14 @@ class Parser7:
                                 data.Blocks[block_index].Rails[idx].RailStarted:
                             logger.warning(f'RailIndex {idx} could be out of range in Track.Pole at line '
                                            f"{expression.Line} ,column {expression.Column} in file {expression.File}")
-                        # Make sure RailPole is a list of proper RailPole objects
-                        if idx >= len(data.Blocks[block_index].RailPole):
-                            # Extend with *new* RailPole instances
-                            missing = idx + 1 - len(data.Blocks[block_index].RailPole)
-                            data.Blocks[block_index].RailPole.extend(Pole() for _ in range(missing))
-
-                            # Now safe to assign
-                            data.Blocks[block_index].RailPole[idx].Mode = 0
-                            data.Blocks[block_index].RailPole[idx].Location = 0
-                            data.Blocks[block_index].RailPole[idx].Interval = 2.0 * data.BlockInterval
-                            data.Blocks[block_index].RailPole[idx].Type = 0
+                        # C#은 ARRAY 기반이라서 파이선에 대응하려면 DICT로 바꿔야함 260613
+                        if idx not in data.Blocks[block_index].RailPole:
+                            pole = Pole()
+                            pole.Mode = 0
+                            pole.Location = 0
+                            pole.Interval = 2.0 * data.BlockInterval
+                            pole.Type = 0
+                            data.Blocks[block_index].RailPole[idx] = pole
 
                         typ = data.Blocks[block_index].RailPole[idx].Mode
                         sttype = data.Blocks[block_index].RailPole[idx].Type
@@ -1983,7 +1980,7 @@ class Parser7:
                                          f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                             idx = 0
 
-                    if idx < 0 or idx >= len(data.Blocks[block_index].RailPole):
+                    if idx < 0 or idx not in data.Blocks[block_index].RailPole:
                         logger.error(f'RailIndex {idx} does not reference an existing pole in Track.PoleEnd at line '
                                      f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                     else:
@@ -2015,7 +2012,7 @@ class Parser7:
                         dir = Parser9.find_direction(arguments[1], "Track.Wall", True, expression.Line, expression.File)
 
                     if dir in [Direction.Invalid, Direction.Null]:
-                        return data
+                        return
                     sttype = 0
                     if len(arguments) >= 3 and len(arguments[2]) > 0:
                         success, sttype = NumberFormats.try_parse_int_vb6(arguments[2])
@@ -2104,7 +2101,7 @@ class Parser7:
                         dir = Parser9.find_direction(arguments[1], "Track.Dike", True, expression.Line, expression.File)
 
                     if dir in [Direction.Invalid, Direction.Null]:
-                        return data
+                        return
                     sttype = 0
                     if len(arguments) >= 3 and len(arguments[2]) > 0:
                         success, sttype = NumberFormats.try_parse_int_vb6(arguments[2])
@@ -2279,7 +2276,7 @@ class Parser7:
                         '''
                         logger.error(f'An insufficient number of arguments was supplied in Track.FreeObj at line '
                                      f"{expression.Line} ,column {expression.Column} in file {expression.File}")
-                        return data
+                        return
                     idx, sttype = 0, 0
                     if len(arguments) >= 1 and len(arguments[0]) > 0:
                         success, idx = NumberFormats.try_parse_int_vb6(arguments[0])
@@ -2472,4 +2469,3 @@ class Parser7:
                 pass
             case TrackCommand.RailAdhesion:
                 pass
-        return data

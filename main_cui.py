@@ -20,17 +20,24 @@ def main(argv=None):
     parser.add_argument("-o", "--output", help="데이터 저장 폴더")
     parser.add_argument("--load-only", action="store_true", help="추출 없이 파싱만 실행")
     parser.add_argument("--dxf-detail", action="store_true", help="상세 평면 및 종단 DXF 추가 출력")
+    parser.add_argument("--reverse", action="store_true", help="역방향 루트 route_reversed.csv 추가 출력")
+    parser.add_argument("--preview", action="store_true", help="구조물 없이 선형만 읽기")
     parser.add_argument("--encoding", help="루트 인코딩 직접 지정 (예: cp949, cp932, utf-8)")
     args = parser.parse_args(argv)
-    if args.load_only and (args.output is not None or args.dxf_detail):
+    if args.load_only and (args.output is not None or args.dxf_detail or args.reverse):
         parser.error("--load-only와 출력 옵션은 함께 사용할 수 없습니다.")
+    if args.reverse and args.preview:
+        parser.error("--reverse와 --preview는 함께 사용할 수 없습니다.")
     loader = None
     try:
         path = clean_path(args.route if args.route is not None else input("루트 파일 경로를 입력하세요: "))
         if not path:
             print("파일 선택 취소")
             return 2
-        loader = RouteLoader(path, encoding=args.encoding) if args.encoding else RouteLoader(path)
+        options = {key: value for key, value in (
+            ("encoding", args.encoding), ("reverse", args.reverse),
+            ("preview_only", args.preview)) if value}
+        loader = RouteLoader(path, **options)
         success, error = loader.load(progress_callback=console_progress)
         print()
         if not success:

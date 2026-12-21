@@ -1,67 +1,118 @@
 import math
-from Plugins.RouteCsvRw.Structures.Block import Block
+
+from Plugins.RouteCsvRw.Structures.Route.Form import Form
+from Plugins.RouteCsvRw.reverseclass.context import ReverseContext, number
+
+_SIDES = {-1: 'L', 0: 'B', 1: 'R'}
+
 
 class ObjectReverse:
-    """지상물(Free Object) 역방향 변환 클래스"""
+    """선로변 구조물, 지상물, 지면과 배경"""
 
     @staticmethod
-    def reverse_objects(block: Block, last_track_position: float):
-        """블록 내의 GroundFreeObj와 RailFreeObj를 모두 완벽하게 반전시킵니다."""
-
-        # 1. 월드 바닥 기준 지상물 (GroundFreeObj) 반전
-        if hasattr(block, 'GroundFreeObj') and block.GroundFreeObj:
-            for free_obj in block.GroundFreeObj:
-                ObjectReverse._apply_reverse(free_obj, last_track_position)
-
-        # 2. 특정 레일 종속 지상물 (RailFreeObj) 반전
-        if hasattr(block, 'RailFreeObj') and block.RailFreeObj:
-            for rail_key in block.RailFreeObj:
-                for free_obj in block.RailFreeObj[rail_key]:
-                    ObjectReverse._apply_reverse(free_obj, last_track_position)
+    def reverse(ctx: ReverseContext):
+        ObjectReverse._reverse_poles(ctx)
+        ObjectReverse._reverse_walls(ctx, 'RailWall', '.Wall')
+        ObjectReverse._reverse_walls(ctx, 'RailDike', '.Dike')
+        ObjectReverse._reverse_forms(ctx)
+        ObjectReverse._reverse_ground(ctx)
+        ObjectReverse._reverse_background(ctx)
+        ObjectReverse._reverse_free_objects(ctx)
 
     @staticmethod
-    def _apply_reverse(free_obj, last_track_position):
-        """개별 FreeObj 객체의 좌표와 회전각을 기하학적으로 역산합니다."""
-        # ① 좌우 오프셋 반전 (파서 명세에 따른 Position.x 추적)
-        if hasattr(free_obj, 'Position') and free_obj.Position is not None:
-            free_obj.Position.x = -free_obj.Position.x
-        elif hasattr(free_obj, 'X'):  # 혹시 모를 하위 호환성 대비
-            free_obj.X = -free_obj.X
-
-        # ② Yaw(진행 방향 회전각) 반전
-        # 파서 원형에서 math.radians(yaw)로 주입했으므로 라디안(math.pi) 기준으로 계산합니다.
-        if hasattr(free_obj, 'Yaw'):
-            free_obj.Yaw = (free_obj.Yaw + math.pi) % (2.0 * math.pi)
-
-        #station 반전
-        if hasattr(free_obj, 'TrackPosition'):
-            free_obj.TrackPosition = last_track_position - free_obj.TrackPosition
+    def _emit_changes(ctx, states, command, end_command):
+        """노드별 {레일: 인자} 목록에서 시작, 변경, 종료 지점만 적는다."""
+        previous = {}
+        for k, state in enumerate(states):
+            for key in sorted(previous.keys() - state.keys()):
+                ctx.add(ctx.position(k), f'{end_command} {key}')
+            for key, arguments in sorted(state.items()):
+                if previous.get(key) != arguments:
+                    ctx.add(ctx.position(k), f'{command} {key};{arguments}')
+            previous = state
 
     @staticmethod
-    def reverse_walldike(block, next_block: Block):
-        if not next_block:
-            return
-        for railkey, wall in block.RailWall.items():
-            next_wall = next_block.RailWall.get(railkey)
-            next_exists = next_wall.exists if next_wall else False
-            wall.direction = wall.direction * -1
-            if not wall.exists and next_exists:
-                wall.exists = True
-            elif wall.exists and not next_exists:
-                wall.exists = False
-        for railkey, dike in block.RailDike.items():
-            next_dike = next_block.RailDike.get(railkey)
-            next_exists = next_dike.exists if next_dike else False
-            dike.direction = dike.direction * -1
-            if not dike.exists and next_exists:
-                dike.exists = True
-            elif dike.exists and not next_exists:
-                dike.exists = False
+    def _reverse_poles(ctx: ReverseContext):
+        # 기둥은 구간이 아니라 측점이 간격의 배수인 노드에 서므로 노드 기준으로 옮긴다.
+        def state(k):
+            result = {}
+            for key, pole in ctx.node_block(k).RailPole.items():
+                if not pole.Exists or pole.Interval <= 0.0:
+                    continue
+                interval = pole.Interval
+                if abs(ObjectReverse._phase(ctx.length, interval)) > 0.01:
+                    # 뒤집으면 배수 위치가 어긋나는 간격: 실제로 서는 노드만 하나씩 켠다.
+                    if abs(ObjectReverse._phase(ctx.mirror(ctx.position(k)), interval)) > 0.01:
+                        continue
+                    interval = ctx.interval
+                if pole.Mode == 0:
+                    location = 1.0 if pole.Location <= 0.0 else 0.0  # 좌우 교체
+                else:
+                    # 기준 레일에서 오른쪽 Mode 개 레일까지 덮는 문형: 덮는 범위를 좌우로 뒤집는다.
+                    location = pole.Mode - pole.Location
+                result[key] = f'{pole.Mode};{number(location)};{number(interval)};{pole.Type}'
+            return result
+
+        ObjectReverse._emit_changes(ctx, [state(k) for k in range(ctx.node_count)], '.Pole', '.PoleEnd')
 
     @staticmethod
-    def reverse_form(block: Block):
-        for form in block.Forms:
-            if form.secondary_rail == -1: #left
-                form.secondary_rail = -2 #right
-            elif form.secondary_rail == -2:
-                form.secondary_rail = -1
+    def _phase(distance: float, interval: float) -> float:
+        ratio = distance / interval
+        return ratio - math.floor(ratio + 0.5)
+
+    @staticmethod
+    def _reverse_walls(ctx: ReverseContext, attribute: str, command: str):
+        def state(k):
+            block = ctx.segment_block(k)
+            if block is None:
+                return {}
+            return {key: f'{_SIDES[-int(wall.direction)]};{wall.object_type}'
+                    for key, wall in getattr(block, attribute).items() if wall.exists}
+
+        ObjectReverse._emit_changes(ctx, [state(k) for k in range(ctx.node_count)], command, command + 'End')
+
+    @staticmethod
+    def _reverse_forms(ctx: ReverseContext):
+        sides = {Form.SecondaryRailL: 'R', Form.SecondaryRailR: 'L'}
+        for k in range(ctx.node_count - 1):
+            for form in ctx.segment_block(k).Forms:
+                secondary = sides.get(form.secondary_rail, form.secondary_rail)
+                ctx.add(ctx.position(k),
+                        f'.Form {form.primary_rail};{secondary};{form.roof_type};{form.form_type}')
+
+    @staticmethod
+    def _reverse_ground(ctx: ReverseContext):
+        previous = 0
+        for k in range(ctx.node_count - 1):
+            cycle = ctx.segment_block(k).Cycle
+            ground = cycle[0] if cycle and cycle[0] >= 0 else 0
+            if ground != previous:
+                ctx.add(ctx.position(k), f'.Ground {ground}')
+                previous = ground
+
+    @staticmethod
+    def _reverse_background(ctx: ReverseContext):
+        # -1 은 '직전 배경 유지' 이므로 정방향 순서로 먼저 풀어 둔다.
+        active, backgrounds = 0, []
+        for block in ctx.data.Blocks[:ctx.last]:
+            if block.Background >= 0:
+                active = block.Background
+            backgrounds.append(active)
+        previous = 0
+        for k in range(ctx.node_count - 1):
+            background = backgrounds[ctx.last - 1 - k]
+            if background != previous:
+                ctx.add(ctx.position(k), f'.Back {background}')
+                previous = background
+
+    @staticmethod
+    def _reverse_free_objects(ctx: ReverseContext):
+        for block in ctx.data.Blocks[ctx.first:ctx.last + 1]:
+            groups = {-1: block.GroundFreeObj, **block.RailFreeObj}
+            for key, objects in groups.items():
+                for obj in objects or []:
+                    # 진행 방향이 180도 도는 만큼 Yaw 만 돌리면 월드 자세가 유지된다.
+                    yaw = (math.degrees(obj.Yaw) + 180.0) % 360.0
+                    ctx.add(ctx.mirror(obj.TrackPosition),
+                            f'.FreeObj {key};{obj.Type};{number(-obj.Position.x)};{number(obj.Position.y)};'
+                            f'{number(yaw)};{number(math.degrees(obj.Pitch))};{number(math.degrees(obj.Roll))}')

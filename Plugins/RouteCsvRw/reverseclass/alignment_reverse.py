@@ -1,45 +1,48 @@
-from Plugins.RouteCsvRw.RouteData import RouteData
-from RouteManager2.CurrentRoute import CurrentRoute
+import math
+
+from Plugins.RouteCsvRw.reverseclass.context import ReverseContext, number
 
 
 class AlignmentReverse:
-    """선형(곡선, 캔트, 구배) 역방향 변환 클래스 (1칸 시프트 교정판)"""
+    """본선 선형(곡선, 캔트, 구배, 꺾임)과 지면 높이"""
 
     @staticmethod
-    def reverse_alignment(block, next_block=None):
-        """
-        레일 좌표는 점 데이터라 그대로 두면 맞지만, 선형(곡선/구배)은 구간 데이터이므로
-        'next_block(정방향 시절 내 한 칸 앞 상자)'의 데이터를 가져와 부호를 반전시켜야
-        철길 좌표 축과 선형 도화지의 타이밍이 100% 일치하게 됩니다.
-        """
-        if next_block:
-            # 1. 메인 선로 곡선 반전 (우곡선 <-> 좌곡선)
-            # 역방향 진행 기준 다음 칸의 곡률 반경을 가져와 부호를 반전시킵니다.
-            orig_radius = next_block.CurrentTrackState.CurveRadius
-            block.CurrentTrackState.CurveRadius = -orig_radius if orig_radius != 0.0 else 0.0
+    def reverse(ctx: ReverseContext):
+        previous_curve = previous_pitch = None
+        for k in range(ctx.node_count):
+            block = ctx.segment_block(k)
+            curve, pitch = ('0', '0'), '0'
+            if block is not None:
+                state = block.CurrentTrackState
+                # 부호 없는 캔트 모드에서는 파서가 반경 부호를 붙이므로 크기만 적는다.
+                # 부호 있는 모드에서 곡선 캔트는 곡선 안쪽 기준이라 뒤집어도 값이 같다.
+                cant = state.CurveCant * 1000.0
+                if state.CurveRadius != 0.0:
+                    cant *= math.copysign(1.0, state.CurveRadius)
+                else:
+                    cant = -cant
+                curve = (number(-state.CurveRadius), number(cant))
+                pitch = number(-block.Pitch * 1000.0)
+            if curve != previous_curve:
+                ctx.add(ctx.position(k), f'.Curve {curve[0]};{curve[1]}')
+                previous_curve = curve
+            if pitch != previous_pitch:
+                ctx.add(ctx.position(k), f'.Pitch {pitch}')
+                previous_pitch = pitch
+            turn = ctx.node_block(k).Turn
+            if turn != 0.0:
+                ctx.add(ctx.position(k), f'.Turn {number(-turn)}')
+        AlignmentReverse._reverse_height(ctx)
 
-            # 2. 캔트(Cant) 방향 반전
-            orig_cant = next_block.CurrentTrackState.CurveCant
-            block.CurrentTrackState.CurveCant = -orig_cant if orig_cant != 0.0 else 0.0
-
-            # 3. 종단구배 반전 (오르막 <-> 내리막)
-            # 올라가던 고개는 거꾸로 달리면 내려가는 고개(-)가 됩니다.
-            # block.Pitch와 block.CurrentTrackState.Pitch의 정적 동기화를 보장합니다.
-            orig_pitch = next_block.CurrentTrackState.Pitch
-            if orig_pitch != 0.0:
-                block.CurrentTrackState.Pitch = -orig_pitch
-                if hasattr(block, 'Pitch'):
-                    block.Pitch = -orig_pitch
-            else:
-                block.CurrentTrackState.Pitch = 0.0
-                if hasattr(block, 'Pitch'):
-                    block.Pitch = 0.0
-        else:
-            # 💡 [역방향 종단 방어 마감]
-            # 역방향 루트의 완전히 마지막 최종 블록은 뒤에 읽어올 앞 상자가 없으므로,
-            # 안전하게 평탄한 직선 선로(0.0) 상태로 초기화하여 선형을 폐합합니다.
-            block.CurrentTrackState.CurveRadius = 0.0
-            block.CurrentTrackState.CurveCant = 0.0
-            block.CurrentTrackState.Pitch = 0.0
-            if hasattr(block, 'Pitch'):
-                block.Pitch = 0.0
+    @staticmethod
+    def _reverse_height(ctx: ReverseContext):
+        """높이는 측점 사이에서 선형 보간되므로 기울기가 바뀌는 곳만 적는다."""
+        heights = [ctx.node_block(k).Height for k in range(ctx.node_count)]
+        for k, height in enumerate(heights):
+            if math.isnan(height):
+                continue
+            if 0 < k < len(heights) - 1:
+                bend = heights[k - 1] - 2.0 * height + heights[k + 1]
+                if abs(bend) < 1e-9:
+                    continue
+            ctx.add(ctx.position(k), f'.Height {number(height)}')

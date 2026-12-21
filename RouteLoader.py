@@ -26,6 +26,7 @@ class RouteLoader:
         self.reverse = reverse
         self.preview_only = preview_only
         self.encoding = None
+        self.object_path = ""
         self.plugin = Plugin()
         self.plugin.CurrentProgress = 0.0
         self.current_route = CurrentRoute()
@@ -75,12 +76,12 @@ class RouteLoader:
             if not valid:
                 return False, str(getattr(self.plugin, 'LastException', None) or "유효하지 않은 루트 파일입니다.")
             self.encoding = getattr(self.plugin, 'route_encoding', None) or TextEncoding.get_system_encoding_from_file(self.path)
-            object_path = BVEPath.resolve_reference(self.get_railway_folder(self.path), "Object")
+            self.object_path = BVEPath.resolve_reference(self.get_railway_folder(self.path), "Object")
             if progress_callback is not None:
                 monitor = threading.Thread(target=poll, name="BVE-progress", daemon=True)
                 monitor.start()
             self._loaded = bool(self.plugin.LoadRoute(
-                self.path, self.encoding, '', object_path, '', self.preview_only, self.current_route
+                self.path, self.encoding, '', self.object_path, '', self.preview_only, self.current_route
             ))
             return self._loaded, None if self._loaded else str(getattr(self.plugin, "LastException", None) or "루트 로딩 실패")
         except Exception as ex:
@@ -120,7 +121,7 @@ class RouteLoader:
                 return False, "데이터 추출 실패"
             if self.reverse:
                 from Plugins.RouteCsvRw.reverseclass.reverseroute import RouteReverser
-                RouteReverser(route_data, self.current_route).save(
+                RouteReverser(route_data, self.current_route, self.object_path).save(
                     os.path.join(output_dir, "route_reversed.csv"))
             return True, None
         except Exception as ex:

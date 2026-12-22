@@ -28,8 +28,8 @@ from loggermodule import logger
 class Rerouter:
     _PARALLEL = 0.02  # 0번 레일과 이보다 덜 벌어지는 레일은 0번 레일의 캔트를 이어받는다
 
-    def __init__(self, data, route, network, path, forward=False):
-        """forward: 정방향 그대로 쓸 데이터. 아니면 뒤집어 쓸 데이터"""
+    def __init__(self, data, route, network, path, forward=False, joint=False):
+        """forward: 정방향 그대로 쓸 데이터. 아니면 뒤집어 쓸 데이터. joint: 끝에 다른 루트를 잇는다"""
         self.forward = forward
         self.data, self.route, self.network, self.path = data, route, network, path
         self.interval = network.interval
@@ -37,7 +37,9 @@ class Rerouter:
         self.geometry = ForwardGeometry(data, route, network)
         self.same = all(segment.rail == 0 for segment in path)
         self.track = (SameTrack(data, self.geometry) if self.same
-                      else FittedTrack(PathLine(self.geometry, path), self.interval))
+                      else FittedTrack(PathLine(self.geometry, path), self.interval, joint))
+        # 새 0번 레일이 경로의 끝보다 더 간 거리(m). 모자라면 음수
+        self.excess = float(self.track.t[-1] - path[-1].end) * self.interval
         self.count = self.track.count
         self.warnings: list[str] = []
         self.structure = copy.copy(data.Structure)
@@ -582,6 +584,7 @@ class Rerouter:
                 self._block_at(moved.TrackPosition).StopPositions.append(moved)
                 stops.setdefault(stop.StationIndex, []).append(stop.TrackPosition)
         self.stations, unknown = [], []
+        low, high = self.network.position(0), self.network.position(len(self.old) - 1)
         for index, station in enumerate(self.route.Stations):
             moved = copy.copy(station)
             moved.DefaultTrackPosition = self._moved(station.DefaultTrackPosition)
@@ -590,7 +593,7 @@ class Rerouter:
             if sides is not None and (station.OpenLeftDoors or station.OpenRightDoors):
                 if sides:
                     moved.OpenLeftDoors, moved.OpenRightDoors = 'L' in sides, 'R' in sides
-                else:
+                elif low <= start <= high:
                     unknown.append(str(station.Name))
             self.stations.append(moved)
         if unknown:

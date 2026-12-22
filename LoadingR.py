@@ -3,7 +3,7 @@ import logging
 import queue
 import threading
 from tkinter import filedialog, messagebox
-from RouteLoader import RouteLoader
+from RouteLoader import RouteLoader, join_routes
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,11 @@ def askfile(parent=None):
         ("RW files", "*.rw"), ("All files", "*.*")])
 
 
+def askjoinfile(parent=None):
+    return filedialog.askopenfilename(parent=parent, title="결합 파일 선택", filetypes=[
+        ("텍스트", "*.txt"), ("All files", "*.*")])
+
+
 def askdirectory(parent=None):
     return filedialog.askdirectory(parent=parent, title="저장 경로 선택")
 
@@ -21,7 +26,9 @@ def askdirectory(parent=None):
 class Loading:
     def __init__(self, progress_bar, status_label, button_to_disable, *, dxf_detail=False, encoding=None,
                  reverse=False, preview_only=False, reverse_path=None,
-                 forward_path=None):
+                 forward_path=None, join=False):
+        """join: 루트 대신 결합 파일을 골라 여러 루트를 잇는다"""
+        self.join = join
         self.forward_path = forward_path
         self.dxf_detail = dxf_detail
         self.encoding = encoding
@@ -45,18 +52,36 @@ class Loading:
         self.progress["value"] = 0
         self.status.config(text="루트 파일 선택 중...")
         try:
-            path = askfile(self.root)
+            path = askjoinfile(self.root) if self.join else askfile(self.root)
             if not path:
                 self._finish("cancel", "파일 선택 취소")
                 return
             self.status.config(text="루트 로딩 중...")
-            self._worker = threading.Thread(target=self._background_task, args=(path,),
+            self._worker = threading.Thread(target=self._join_task if self.join else self._background_task, args=(path,),
                                             name="BVE-GUI-worker", daemon=False)
             self._worker.start()
         except Exception as ex:
             self._finish("error", str(ex))
             return
         self.root.after(50, self._poll)
+
+    def _join_task(self, path):
+        outcome = ("error", "알 수 없는 오류")
+        try:
+            self._events.put(("choose_output", None))
+            output_dir, dialog_error = self._destination.get()
+            if dialog_error or not output_dir:
+                outcome = ("error", dialog_error) if dialog_error else ("cancel", "저장 취소")
+                return
+            success, error, warnings = join_routes(path, output_dir, encoding=self.encoding,
+                                                   progress_callback=lambda p: self._events.put(("progress", p)))
+            text = "루트 결합 성공! (route_joined.csv)" + "".join(f"\n\n경고: {w}" for w in warnings[:10])
+            outcome = ("success", text) if success else ("error", f"루트 결합 실패: {error}")
+        except Exception as ex:
+            logger.exception("GUI 작업 오류")
+            outcome = ("error", str(ex) or type(ex).__name__)
+        finally:
+            self._events.put(("done", outcome))
 
     def _background_task(self, path):
         loader = None
@@ -116,7 +141,7 @@ class Loading:
                 self.status.config(text=f"루트 로딩 진행률: {value}%")
             elif kind == "choose_output":
                 try:
-                    self.status.config(text="루트 로딩 완료 / 저장 폴더 선택")
+                    self.status.config(text="저장 폴더 선택" if self.join else "루트 로딩 완료 / 저장 폴더 선택")
                     output_dir = askdirectory(self.root)
                     if output_dir:
                         self.status.config(text="데이터 추출 중...")

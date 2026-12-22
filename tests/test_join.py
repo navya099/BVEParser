@@ -1,0 +1,133 @@
+"""루트 결합 검증: 이어 붙인 CSV 를 다시 읽어 원본의 월드 좌표, 정의, 역과 비교한다."""
+import math
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_reroute
+from test_reroute import CURVED, parallel
+from RouteLoader import join_routes
+from Plugins.RouteCsvRw.network.rail_network import RailNetwork
+
+
+class Join(unittest.TestCase):
+    setUp, load = test_reroute.Reroute.setUp, test_reroute.Reroute.load
+    points = staticmethod(test_reroute.Reroute.points)
+    objects = test_reroute.Reroute.objects
+
+    def join(self, *lines, fails=None):
+        file = self.routes / 'join.txt'
+        file.write_text('\n'.join(['; 주석', *lines]), encoding='utf-8')
+        ok, error, self.warnings = join_routes(file, self.base / 'joined')
+        if fails:
+            self.assertFalse(ok)
+            self.assertIn(fails, error)
+            return None
+        self.assertTrue(ok, error)
+        (self.base / 'joined' / 'route_joined.csv').replace(self.routes / 'joined.csv')
+        self.text = (self.routes / 'joined.csv').read_text(encoding='utf-8-sig')
+        return self.load('joined')
+
+    def write(self, name, text):
+        (self.routes / f'{name}.csv').write_text(text, encoding='utf-8')
+
+    def assertPoints(self, a, b, tolerance=0.01):
+        self.assertEqual(a.keys(), b.keys())
+        for key in a:
+            self.assertLess(math.dist(a[key], b[key]), tolerance, key)
+
+    def test_cut_and_join_restores_route(self):
+        """한 루트를 잘라 다시 이으면 곡선 중간이어도 원본과 같다."""
+        source = self.load('a', parallel(CURVED))
+        end = source.current_route.route_data.TrackPosition  # 그 뒤는 노선 밖의 여분 블록이다
+        within = lambda loader, key: {p: v for p, v in self.points(loader, key).items() if p < end}
+        for cut in (300, 700, 1175):
+            joined = self.join(f'a.csv;;{cut};', f'a.csv;{cut};;')
+            for key in (0, 1, 3):
+                self.assertPoints(within(source, key), within(joined, key))
+            # 전주도 .FreeObj 가 되어 결합 쪽이 더 많으므로, 원본의 물체가 모두 제자리에 있는지 본다
+            old, new = (self.objects(x, (0, 1)) for x in (source, joined))
+            self.assertEqual(len(old), 3)
+            for p in old:
+                self.assertLess(min(math.dist(p, q) for q in new), 0.02)
+            self.assertEqual([(s.Name, s.DefaultTrackPosition) for s in source.current_route.Stations],
+                             [(s.Name, s.DefaultTrackPosition) for s in joined.current_route.Stations])
+
+    def test_joins_on_other_rail(self):
+        """1번 레일로 갈아탄 앞 루트 끝에 뒤 루트의 0번 레일이 놓인다."""
+        self.load('a', parallel())
+        self.load('b', parallel('100,.Curve 500;0'))
+        joined = self.join('a.csv;0;800;0:0,700:1', 'b.csv')
+        x, y, z = self.points(joined)[800]
+        a = self.load('a').current_route.Tracks[1].Elements[32].WorldPosition
+        self.assertLess(math.dist((x, y, z), (a.x, a.y, a.z)), 0.3)
+        # 뒤 루트 안의 상대 위치는 그대로다
+        b, network = self.load('b'), RailNetwork(joined.current_route.route_data)
+        old, new = self.points(b), self.points(joined)
+        for p, q in ((0, 500), (250, 1200)):
+            self.assertAlmostEqual(math.dist(old[p], old[q]), math.dist(new[p + 800], new[q + 800]), 2)
+        self.assertEqual(network.interval, 25.0)
+
+    def test_joint_rounds_to_nearest_block(self):
+        """갈아타며 조금 길어진 경로가 뒤 루트를 블록 하나만큼 밀지 않는다."""
+        self.write('a', parallel())
+        self.write('b', parallel().replace('.Sta 가역', '.Sta 다역'))
+        joined = self.join('a.csv;0;800;0:0,700:1', 'b.csv')
+        self.assertEqual([s.DefaultTrackPosition for s in joined.current_route.Stations][:2], [0.0, 800.0])
+
+    def test_conflicting_indices_are_renumbered(self):
+        text = parallel()
+        self.write('a', text)
+        self.write('b', text.replace('.Rail(1) sub/r1.csv', '.Rail(1) sub/r0.csv')
+                   .replace('.FreeObj(0) ', '.FreeObj(0) sub/../').replace('.WallL(0) sub/wl.csv', '.WallL(0) sub/dl.csv'))
+        a, joined = self.load('a'), self.join('a.csv;0;700;', 'b.csv;0;;')
+        structure, blocks = joined.current_route.route_data.Structure, joined.current_route.route_data.Blocks
+        name = lambda objects, key: Path(str(objects[key][0] if isinstance(objects[key], (list, tuple))
+                                             else objects[key]).replace('\\', '/')).name
+        self.assertEqual(name(structure.RailObjects, blocks[4].RailType[1]), 'r1.csv')
+        self.assertEqual(name(structure.RailObjects, blocks[32].RailType[1]), 'r0.csv')
+        self.assertNotEqual(blocks[4].RailType[1], blocks[32].RailType[1])
+        self.assertEqual(name(a.current_route.route_data.Structure.RailObjects, 1), 'r1.csv')
+
+    def test_same_definitions_are_shared(self):
+        self.write('a', parallel())
+        self.join('a.csv;0;700;', 'a.csv')
+        self.assertEqual(self.text.lower().count('.rail(1)'), 1)
+
+    def test_state_does_not_leak_over_joint(self):
+        text = parallel()
+        self.write('a', text + '600,.Fog 0;300;128;128;128\n600,.Wall 0;0;0\n600,.Ground 0\n')
+        plain = '\n'.join(line for line in text.splitlines() if '.Limit' not in line and '.Pole' not in line)
+        self.write('b', plain)
+        joined = self.join('a.csv;0;700;', 'b.csv')
+        blocks = joined.current_route.route_data.Blocks
+        self.assertTrue(blocks[27].RailWall[0].exists)
+        self.assertFalse(0 in blocks[28].RailWall and blocks[28].RailWall[0].exists)
+        at_joint = self.text.split('\n700,')[1].split('\n701')[0]
+        self.assertIn('.Limit 0', at_joint)
+        self.assertIn('.Fog 0;0', at_joint)
+
+    def test_station_across_joint_is_merged(self):
+        self.write('a', parallel())
+        joined = self.join('a.csv;0;1125;', 'a.csv;1100;;')
+        self.assertEqual([s.Name for s in joined.current_route.Stations], ['가역', '나역'])
+
+    def test_wrong_side_tracks_are_reported(self):
+        self.write('a', parallel())
+        self.write('b', parallel().replace('.Rail 1;4;0;1', '.Rail 1;-9;0;1'))
+        self.join('a.csv;0;700;', 'b.csv')
+        self.assertTrue(any('이어지지 않습니다' in w for w in self.warnings))
+
+    def test_errors(self):
+        self.write('a', parallel())
+        self.join('a.csv', fails='두 줄 이상')
+        self.join('a.csv', '없음.csv', fails='루트 파일이 없습니다')
+        self.join('a.csv;0;가', 'a.csv', fails='2행')
+        self.join('a.csv;0;999999', 'a.csv', fails='벗어나')
+        self.join('a.csv;0;700;0:77', 'a.csv', fails='77')
+
+
+if __name__ == '__main__':
+    unittest.main()

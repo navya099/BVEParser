@@ -9,7 +9,7 @@ import re
 from collections import Counter
 
 from Plugins.RouteCsvRw.network.path_input import resolve_path
-from Plugins.RouteCsvRw.network.rail_network import RailNetwork
+from Plugins.RouteCsvRw.network.rail_network import PathSegment, RailNetwork
 from Plugins.RouteCsvRw.network.reroute import Rerouter
 from Plugins.RouteCsvRw.reverseclass.alignment_reverse import AlignmentReverse
 from Plugins.RouteCsvRw.reverseclass.context import ForwardContext, number
@@ -24,6 +24,11 @@ _REWRITTEN = {'rail', 'railstart', 'railend', 'railtype', 'curve', 'pitch', 'tur
               'limit', 'raillimit', 'switch', 'switcht', 'playerpath'}
 # 레일 번호에 딸려 있어 그대로 옮길 수 없는 명령
 _NOT_MOVED = {'railbuffer', 'railaccuracy', 'railadhesion', 'patternobj', 'patternend', 'pointofinterest', 'poi'}
+# 구간 중간에서 시작할 때 앞에서 마지막으로 적힌 값을 이어받아야 하는 명령
+_STATES = {'back': 'back', 'background': 'back', 'ground': 'ground', 'fog': 'fog', 'brightness': 'brightness',
+           'adhesion': 'adhesion', 'accuracy': 'accuracy', 'rain': 'rain', 'snow': 'snow',
+           'dynamiclight': 'dynamiclight', 'ambientlight': 'ambientlight',
+           'directionallight': 'directionallight', 'lightdirection': 'lightdirection'}
 _START_POINT = {'elevation', 'positionx', 'positiony', 'direction'}
 _COMMAND = re.compile(r'\s*([a-z]*)\s*\.\s*([a-z]+)\s*(.*)', re.IGNORECASE | re.DOTALL)
 
@@ -38,36 +43,45 @@ class ForwardRouteWriter:
         self.warnings: list[str] = []
 
     def save(self, file_path: str):
+        header, commands = self.render()
+        CreateRouteFILE.save_csv(header, commands, file_path)
+        logger.info(f'선로를 바꾼 정방향 루트 저장: {file_path}')
+
+    def render(self, offset: float = None, joint: bool = False):
+        """(머리말, {측점: [명령]}). offset: 첫 블록에 줄 새 측점. 없으면 원래 측점. joint: 끝에 다른 루트를 잇는다"""
         if self.data.SourceIsRW:
             raise ValueError('정방향 선로 변경은 CSV 루트만 지원합니다. (RW 루트)')
         if any(abs(unit - 1.0) > 1e-9 for unit in self.data.SourceUnits):
             raise ValueError('정방향 선로 변경은 Options.UnitOfLength 를 쓰는 루트를 지원하지 않습니다.')
         self.network = network = RailNetwork(self.data)
-        self.segments = resolve_path(self.path, self.data, network)
+        self.segments = (resolve_path(self.path, self.data, network) if self.path
+                         else [PathSegment(0, len(network.active) - 1, 0)])
         for s in self.segments:
             logger.info(f'정방향 운행 경로: 측점 {network.position(s.start):g}~{network.position(s.end):g} {s.rail}번 레일')
-        self.rerouter = Rerouter(self.data, self.route, network, self.segments, forward=True)
+        self.rerouter = Rerouter(self.data, self.route, network, self.segments, forward=True, joint=joint)
         data, route = self.rerouter.build()
         self.warnings = self.rerouter.warnings
         self.stations = route.Stations
-        self.ctx = ctx = ForwardContext(data, route, network.first * network.interval)
+        self.ctx = ctx = ForwardContext(data, route, network.first * network.interval if offset is None else offset)
         AlignmentReverse.reverse(ctx)
         RailReverse.reverse(ctx)
         ObjectReverse.reverse_track_objects(ctx)
         header, track = self._split_source()
         self._limits(track)
         self._copy_commands(track)
-        CreateRouteFILE.save_csv(self._header(header), ctx.commands, file_path)
-        logger.info(f'선로를 바꾼 정방향 루트 저장: {file_path}')
+        return self._header(header), ctx.commands
 
     # ---- 원본 명령 ----
     def _split_source(self):
         """(측점 없는 구역의 명령, [(측점, 이름, 인자, 원문)])"""
-        header, track = [], []
-        section, position = '', self.network.position(0)
+        header, track, states = [], [], {}
+        self.skipped_stations = 0
+        start = self.network.position(0)
+        end = self.network.position(len(self.network.active) - 1)
+        section, position = '', start
         for text in self.data.SourceCommands:
             try:
-                position = max(float(text), self.network.position(0))
+                position = float(text)
                 continue
             except ValueError:
                 pass
@@ -85,8 +99,15 @@ class ForwardRouteWriter:
                 arguments = match[3].strip()
                 if arguments.startswith('(') and arguments.endswith(')'):
                     arguments = arguments[1:-1]
-                track.append((position, match[2].lower(), arguments, f'.{match[2]} {match[3]}'.strip()))
-        return header, track
+                name = match[2].lower()
+                command = (max(position, start), name, arguments, f'.{match[2]} {match[3]}'.strip())
+                if start <= position <= end or name in ('limit', 'raillimit') and position < start:
+                    track.append(command)
+                elif position < start and name in _STATES:
+                    states[_STATES[name]] = command
+                elif position < start and name in ('sta', 'station'):
+                    self.skipped_stations += 1
+        return header, [*states.values(), *track]
 
     def _header(self, source) -> list[str]:
         """원본 머리말에서 시점 좌표와, 자유 오브젝트로 옮긴 레일 정의만 바꾼다."""
@@ -131,7 +152,7 @@ class ForwardRouteWriter:
         return self.ctx.mirror(self.rerouter._moved(position))
 
     def _copy_commands(self, track):
-        dropped, station = Counter(), -1
+        dropped, station = Counter(), self.skipped_stations - 1
         for position, name, arguments, text in track:
             if name in ('sta', 'station'):
                 station += 1

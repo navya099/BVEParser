@@ -191,6 +191,10 @@ class ReverseRoundTrip(unittest.TestCase):
         backward = self.reverse(forward, 'r')
         self.assertEqual(len(self.assertMirrored(forward, backward, 300)), 11)
 
+    def test_object_visibility(self):
+        backward = self.reverse(self.load('f', HEADER + '100,.Pitch 0\n'), 'r')
+        self.assertEqual(backward.current_route.AccurateObjectDisposal, 1)
+
     def test_signed_cant(self):
         text = 'With Options\n.CantBehavior 1\n' + HEADER + '0,.Curve 300;-50\n100,.Curve 0;20\n200,.Curve -400;30\n300,.Pitch 0\n'
         forward = self.load('f', text)

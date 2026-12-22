@@ -19,7 +19,8 @@ _NUMBER = re.compile(r'\d+(?:\.\d+)?')
 def resolve_path(source: str, data, network: RailNetwork) -> list[PathSegment]:
     text = source.strip()
     if text.casefold() == 'route':
-        switches = [(s.TrackPosition, s.FirstTrack, s.SecondTrack) for block in data.Blocks for s in block.Switches]
+        switches = [(s.TrackPosition, s.FirstTrack, s.SecondTrack) for block in data.Blocks for s in block.Switches
+                    if network.position(0) <= s.TrackPosition < network.position(len(network.active) - 1)]
         if not switches:
             raise PathError('루트에 .Switch 명령이 없습니다. 경로를 직접 지정하세요.')
         return network.switches_to_path(switches)

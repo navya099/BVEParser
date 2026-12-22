@@ -129,9 +129,12 @@ class FittedTrack:
     _LATERAL = 0.05  # m. 이만큼의 이탈과
     _EXTRA_TURN = 0.02  # rad. 블록당 이만큼의 추가 회전을 같은 비용으로 본다
 
-    def __init__(self, line: PathLine, interval: float):
+    def __init__(self, line: PathLine, interval: float, joint: bool = False):
+        """joint: 끝에 다른 루트를 잇는다. 마지막 블록을 늘 채우지 않고 끝점에 가까운 노드에서 멈춘다"""
         self.interval = interval
         t = self._plan(line)
+        if joint and len(t) > 2 and t[-1] - line.end > 0.5:
+            t.pop()
         self._follow(line, t)
         self.t = np.array(t)
         self.count = len(t) - 1  # 블록 수

@@ -8,7 +8,7 @@ class Program(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BVE Parser for Python")
-        self.geometry("520x400")
+        self.geometry("520x440")
         self.loading = None
         self.dxf_detail = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(self, text="상세 평면 및 종단 DXF 추가 출력 (R5)",
@@ -43,6 +43,8 @@ class Program(tk.Tk):
                              "utf-16", "utf-16-le", "utf-16-be", "utf-32", "cp1252", "euc_jp")).pack(side="left")
         self.new_task_button = tk.Button(self, text="파일 열기", command=self.file_open)
         self.new_task_button.pack(pady=10)
+        self.join_button = tk.Button(self, text="루트 결합 (결합 파일 열기)", command=self.join_open)
+        self.join_button.pack(pady=2)
         self.exit_button = tk.Button(self, text="종료", command=self.close_application)
         self.exit_button.pack(pady=10)
         self.progress = ttk.Progressbar(self, orient="horizontal", length=400,
@@ -84,6 +86,13 @@ class Program(tk.Tk):
                                reverse=self.reverse.get(), reverse_path=self.reverse_path.get().strip() or None,
                                forward_path=self.forward_path.get().strip() or None,
                                preview_only=self.preview_only.get(),
+                               encoding=None if self.encoding.get() == "자동 감지" else self.encoding.get())
+        self.loading.run()
+
+    def join_open(self):
+        if self.loading is not None and self.loading.busy:
+            return
+        self.loading = Loading(self.progress, self.status, self.new_task_button, join=True,
                                encoding=None if self.encoding.get() == "자동 감지" else self.encoding.get())
         self.loading.run()
 

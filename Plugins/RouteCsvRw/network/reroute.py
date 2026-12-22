@@ -37,6 +37,9 @@ class Rerouter:
                       else FittedTrack(PathLine(self.geometry, path), self.interval))
         self.count = self.track.count
         self.warnings: list[str] = []
+        self.structure = copy.copy(data.Structure)
+        self.structure.FreeObjects = copy.copy(data.Structure.FreeObjects)
+        self.sections = {}  # 벽, 둑 오브젝트의 경로 -> 새 .FreeObj 번호
         # 갈아타는 노드의 새 번호와, 새 블록이 속한 경로 구간
         self.bounds = [0] + [self._node(s.start) for s in path[1:]] + [self.count]
         self.segment = np.zeros(self.count + 1, int)
@@ -73,6 +76,7 @@ class Rerouter:
         self._free_objects()
         self._stations_and_limits()
         data = copy.copy(self.data)
+        data.Structure = self.structure
         data.Blocks, data.FirstUsedBlock = self.blocks, 0
         data.TrackPosition = self.count * self.interval
         end = TrackElement()
@@ -283,13 +287,60 @@ class Rerouter:
             for name in ('RailWall', 'RailDike', 'RailPole'):
                 setattr(block, name, {self._slot(key, segment): copy.copy(value)
                                       for key, value in getattr(old, name).items()
-                                      if self._laid(key, segment, n)})
+                                      if self._laid(key, segment, n)
+                                      and (name == 'RailPole' or self._is_pair(value))})
             for crack in old.Cracks:
                 block.Cracks.append(Crack(self._slot(crack.primary_rail, segment),
                                           self._slot(crack.secondary_rail, segment), crack.crack_type))
             block.Forms = [Form(self._slot(f.primary_rail, segment),
                                 f.secondary_rail if f.secondary_rail < 0 else self._slot(f.secondary_rail, segment),
                                 f.form_type, f.roof_type, f.structure) for f in old.Forms]
+
+    # ---- 단면 오브젝트 ----
+    @staticmethod
+    def _is_pair(wall) -> bool:
+        """좌우 오브젝트가 이름에서 L/R 만 다른 한 쌍인가. 쌍이면 좌우를 바꾸는 것으로 뒤집힌다.
+
+        터널이나 복선 노반처럼 한쪽에 단면 전체를 매단 것은 양쪽이 같은 파일이거나 한쪽이 비어 있어
+        좌우를 바꾸면 옆으로 밀리거나 사라진다.
+        """
+        paths = [Rerouter._object_path(objects, wall.object_type) for objects in (wall.left_objects, wall.right_objects)]
+        if None in paths:
+            return paths == [None, None]
+        for full, short in (('left', 'l'), ('right', 'r'), ('좌', 'l'), ('우', 'r')):
+            paths = [path.lower().replace(full, short) for path in paths]
+        left, right = paths
+        return left != right and len(left) == len(right) and all(
+            a == b or (a, b) == ('l', 'r') for a, b in zip(left, right))
+
+    @staticmethod
+    def _object_path(objects, index: int):
+        obj = (objects or {}).get(index)
+        obj = obj[0] if isinstance(obj, (list, tuple)) and obj else obj
+        return obj if isinstance(obj, str) and obj else None
+
+    def _section_objects(self, i: int, old) -> dict:
+        """좌우를 바꿔 뒤집을 수 없는 벽과 둑을 {레일: [같은 자리의 자유 오브젝트]} 로 바꾼다."""
+        result = {}
+        if i >= len(self.old) - 1:
+            return result
+        station = (i + self.network.first) * self.interval
+        for walls in (old.RailWall, old.RailDike):
+            for key, wall in walls.items():
+                if not wall.exists or self._is_pair(wall) or (
+                        key and (key not in old.Rails or not old.Rails[key].RailStarted)):
+                    continue
+                direction, used = int(wall.direction), set()
+                for objects, shown in ((wall.left_objects, direction <= 0), (wall.right_objects, direction >= 0)):
+                    path = self._object_path(objects, wall.object_type) if shown else None
+                    if path is None or path in used:
+                        continue
+                    used.add(path)
+                    if path not in self.sections:
+                        self.sections[path] = max(self.structure.FreeObjects, default=-1) + 1
+                        self.structure.FreeObjects[self.sections[path]] = path
+                    result.setdefault(key, []).append(FreeObj(station, self.sections[path], Vector2(0.0, 0.0), 0.0))
+        return result
 
     # ---- 자유 오브젝트 ----
     def _free_objects(self):
@@ -306,7 +357,10 @@ class Rerouter:
                          p[1] + obj.Position.y - old.Height,
                          p[2] + math.sin(angle) * along + right_z * obj.Position.x)
                 self._put_free_object(-1, obj, world, angle, i + along / self.interval)
-            for key, objects in old.RailFreeObj.items():
+            groups = {key: list(objects or []) for key, objects in old.RailFreeObj.items()}
+            for key, objects in self._section_objects(i, old).items():
+                groups.setdefault(key, []).extend(objects)
+            for key, objects in groups.items():
                 if not objects:
                     continue
                 if key not in old.Rails or (key and not old.Rails[key].RailStarted):

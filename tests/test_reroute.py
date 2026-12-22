@@ -174,6 +174,33 @@ class Reroute(ReverseRoundTrip):
             self.assertAlmostEqual(end[4].RailEnd.x, track(end, 'RailEnd'), delta=0.01)
             self.assertAlmostEqual(start[5].RailStart.x, track(start, 'RailStart'), delta=0.01)
 
+    def test_one_sided_sections_keep_their_place(self):
+        """좌우가 짝이 아닌 터널은 좌우를 바꾸지 않고 같은 자리에 180도 돌려 놓는다"""
+        header = HEADER.replace('.WallL(0)', '.WallL(1) sub/free.csv\n.WallR(1) sub/free.csv\n'
+                                '.DikeL(1) sub/dl.csv\n.WallL(0)', 1)
+        forward = self.load('f', header + '0,.Rail 1;4;0;0,.Wall 0;R;0\n100,.Curve 400\n200,.Wall 0;L;1,.Dike 1;L;1\n'
+                                          '300,.WallEnd 0,.DikeEnd 1\n500,.Curve 0\n600,.Pitch 0\n')
+        count = len(forward.current_route.route_data.Structure.FreeObjects)
+        # 정방향에서 200~300m 블록마다 레일 위 원점에 놓인 단면
+        expected = []
+        for key in (0, 1):
+            points = self.points(forward, key)
+            for i in range(8, 12):
+                a, b = points[i * 25], points[i * 25 + 25]
+                yaw = math.atan2(b[0] - a[0], b[2] - a[2])
+                expected.append((*a, math.cos(yaw), math.sin(yaw)))
+        for path in (None, '0:1'):
+            loader = self.reroute(forward, path)
+            actual = self.objects(loader)
+            self.assertEqual(len(actual), len(expected))
+            for item in expected:
+                self.assertLess(min(math.dist(item, other) for other in actual), 0.03)
+            blocks = loader.current_route.route_data.Blocks
+            self.assertFalse(any(w.exists and w.object_type == 1 for b in blocks
+                                 for w in (*b.RailWall.values(), *b.RailDike.values())))
+            self.assertTrue(any(w.exists for b in blocks for w in b.RailWall.values()))  # 좌우 한 쌍은 그대로 .Wall
+        self.assertEqual(len(forward.current_route.route_data.Structure.FreeObjects), count)
+
     def test_side_rails_reach_reversed_start(self):
         """새 0번 레일의 길이가 달라져도 옆 레일이 첫 블록부터 깔린다"""
         text = parallel(CURVED).replace('1500,.Pitch 0', '1500,.Pitch 0,.Rail 1;4;0;1')

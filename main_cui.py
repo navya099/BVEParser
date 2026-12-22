@@ -44,6 +44,11 @@ def main(argv=None):
             print(f"루트 로딩 실패: {error}")
             return 1
         print("루트 로딩 성공!")
+        missing = getattr(loader, "warnings", [])
+        if missing:
+            print(f"경고: $Include 파일 {len(missing)}개를 찾지 못해 해당 내용이 결과에서 빠집니다.")
+            for warning in missing:
+                print(f"  - {warning}")
         if args.load_only:
             return 0
         output_dir = clean_path(args.output if args.output is not None else input("데이터 저장 폴더를 입력하세요: "))

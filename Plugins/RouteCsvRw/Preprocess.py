@@ -299,11 +299,23 @@ class Parser1:
                                         offset = 0.0
 
                                     try:
-                                        resolved = Path.resolve_reference(os.path.dirname(expressions[i].File), file)
+                                        # OpenBVE 는 중첩된 $Include 도 메인 루트 파일의 폴더를 기준으로 찾는다.
+                                        # 거기에 없을 때만 포함한 파일의 폴더에서 찾는다.
+                                        resolved = Path.resolve_reference(os.path.dirname(file_name), file)
                                         if not os.path.isfile(resolved):
-                                            raise FileNotFoundError(resolved)
+                                            nested = Path.resolve_reference(os.path.dirname(expressions[i].File), file)
+                                            if os.path.isfile(nested):
+                                                resolved = nested
+                                        if not os.path.isfile(resolved):
+                                            raise FileNotFoundError(f'파일이 없습니다: {resolved}')
                                     except (OSError, ValueError) as ex:
-                                        raise OSError(f"$Include file {file!r} could not be resolved{epilog}: {ex}") from ex
+                                        # 원본과 같이 이 $Include 만 건너뛰고 계속 읽는다. 사용자에게는 목록으로 알린다.
+                                        logger.error(f"$Include file {file!r} could not be resolved{epilog}: {ex}")
+                                        self.Plugin.MissingIncludes.append(
+                                            (file, expressions[i].File, expressions[i].Line))
+                                        expressions[i].Text = ''
+                                        continue_with_next_expression = True
+                                        break
                                     files.append(resolved)
                                     offsets.append(offset)
 
@@ -346,7 +358,7 @@ class Parser1:
                                     lines, include_encoding = TextEncoding.read_lines(
                                         files[chosen_index], default_encoding=parent_encoding)
                                     source_encodings[os.path.abspath(files[chosen_index])] = include_encoding
-                                    if include_encoding != encoding:
+                                    if include_encoding not in (encoding, 'ascii'):
                                         logger.warning("The text encoding of the $Include file %s (%s) differs from the base routefile (%s).",
                                                        files[chosen_index], include_encoding, encoding)
                                     expr = self.preprocess_split_into_expressions(

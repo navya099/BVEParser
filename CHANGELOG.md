@@ -10,6 +10,8 @@
 - 역방향에서 변환하지 않는 항목: 신호, 구간(Section), 트랜스폰더, 행선 변경, Crack, Brightness, 역 시각표·통과 경보·음향.
 - **좌표가 바뀔 수 있는 수정**: `.Turn` 반영, `Options.UnitOfLength`/`BlockLength` 단위 적용, 측선 캔트 단위(mm→m), 다선 전주의 좌우 부호.
 - 파서: `Options.CantBehavior`, `.Sta` 인수 위치, `HH.MMSS` 시각, RW의 [Railway] 외 구역 유지, `명령 (인수)` 형식에서 인수 끝 두 글자가 잘리던 문제, RW에서 `EnableBveTsHacks` 사용 시 중단되던 문제.
+- `$Include` 경로는 원본과 같이 항상 메인 루트 파일 폴더를 기준으로 찾고, 파일이 없으면 건너뛰고 목록을 경고로 표시.
+- 실제 루트 31개로 확인. 대형 루트 로딩·추출 시간이 약 절반으로 감소.
 - 미구현: `$Chr`/`$Rnd`/`$Sub`/`$If`, Cycle·Train 네임스페이스.
 
 ## - 2026-12-10 — R6-C large-route optimization (Windows validation pending)

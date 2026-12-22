@@ -1,5 +1,7 @@
 """Shared route loading and export service. No GUI dependencies here."""
 import logging
+import functools
+import gc
 import os
 import threading
 from pathlib import Path
@@ -12,6 +14,20 @@ from OpenBveApi.System.TextEncoding import TextEncoding
 from OpenBveApi.System.Path import Path as BVEPath
 
 logger = logging.getLogger(__name__)
+
+
+def _pause_gc(method):
+    """큰 루트는 객체가 수백만 개라 순환 GC 검사가 시간의 절반을 차지한다. 작업 중에만 멈춘다."""
+    @functools.wraps(method)
+    def wrapper(*args, **kwargs):
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            return method(*args, **kwargs)
+        finally:
+            if enabled:
+                gc.enable()
+    return wrapper
 
 
 class RouteLoader:
@@ -37,6 +53,7 @@ class RouteLoader:
         self._loaded = False
         self._closed = False
 
+    @_pause_gc
     def load(self, progress_callback=None):
         """Return (success, error). Callback may run on a worker thread."""
         if self._started or self._closed:
@@ -96,6 +113,15 @@ class RouteLoader:
             else:
                 self.close()
 
+    @property
+    def warnings(self) -> list[str]:
+        """읽지 못해 결과에서 빠진 $Include 목록 (중복 제거)"""
+        folder = os.path.dirname(self.path) + os.sep
+        return list(dict.fromkeys(
+            f"{name} ({source.removeprefix(folder)} {line}행)"
+            for name, source, line in self.plugin.MissingIncludes))
+
+    @_pause_gc
     def export(self, output_dir, *, dxf_detail=False):
         """Export the loaded route using the original BVEExporter contract."""
         if not self._loaded or self._closed:

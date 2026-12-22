@@ -39,6 +39,10 @@ def clone_track_state(state):
 
 
 def clone_rail_offset(vector):
+    if type(vector) is Vector2 and len(vector.__dict__) == 2:
+        x, y = vector.x, vector.y
+        if type(x) in (float, int) and type(y) in (float, int):
+            return Vector2(x, y)
     if (type(vector) is Vector2 and vars(vector).keys() == {'x','y'}
             and all(type(v) in _SCALAR_TYPES for v in vars(vector).values())):
         return vector.clone()

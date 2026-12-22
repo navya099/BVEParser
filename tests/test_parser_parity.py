@@ -74,6 +74,10 @@ class ParserParity(unittest.TestCase):
                 expression = Expression('', text, 1, 1, 0)
                 self.assertEqual(expression.separate_commands_and_arguments(None, True, is_rw, section), expected)
 
+    def test_nan_is_not_a_position(self):
+        route = self.load('With Track\n100,.Pitch 5\nnan,.Pitch 7\n150,.Pitch 0\n')
+        self.assertEqual(route.route_data.Blocks[4].Pitch, 0.007)
+
     def test_time_format(self):
         cases = {'10.3015': 37815, '10.30': 37800, '10:3015': 37815, '10.30.15': 37815, '10': 36000,
                  '9.5': 9 * 3600 + 300}

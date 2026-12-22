@@ -84,43 +84,33 @@ class NumberFormats:
     @staticmethod
     def try_parse_double(expression: str, unit_factors: list[float]) -> tuple[bool, float]:
         """Parses a double from a string, supporting colon-separated units."""
-        try:
-            value = float(expression)
-            return True, value * unit_factors[-1]
-        except ValueError:
-            parts = expression.split(':')
-            if len(parts) > len(unit_factors):
+        def parse_single(text: str) -> tuple[bool, float]:
+            try:
+                number = float(text)
+            except ValueError:
                 return False, 0.0
+            # float() 은 "nan", "inf" 도 숫자로 받아들인다
+            return (True, number) if math.isfinite(number) else (False, 0.0)
 
-            value = 0.0
-            for i, part in enumerate(parts):
-                try:
-                    num = float(part.strip())
-                    j = i + len(unit_factors) - len(parts)
-                    value += num * unit_factors[j]
-                except ValueError:
-                    return False, 0.0
-            return True, value
+        return NumberFormats._parse_units(expression, unit_factors, parse_single)
 
     @staticmethod
     def try_parse_double_vb6_units(expression: str, unit_factors: list[float]) -> tuple[bool, float]:
         """Parses a VB6-style double with unit support."""
-        try:
-            value = float(expression)
-            return True, value * unit_factors[-1]
-        except ValueError:
-            parts = expression.split(':')
-            if len(parts) > len(unit_factors):
-                return False, 0.0
+        return NumberFormats._parse_units(expression, unit_factors, NumberFormats.try_parse_double_vb6)
 
-            value = 0.0
-            for i, part in enumerate(parts):
-                success, num = NumberFormats.try_parse_double_vb6(part.strip())
-                if not success:
-                    return False, 0.0
-                j = i + len(unit_factors) - len(parts)
-                value += num * unit_factors[j]
-            return True, value
+    @staticmethod
+    def _parse_units(expression: str, unit_factors: list[float], parse_single) -> tuple[bool, float]:
+        parts = expression.split(':')
+        if len(parts) > len(unit_factors):
+            return False, 0.0
+        value = 0.0
+        for part, factor in zip(parts, unit_factors[len(unit_factors) - len(parts):]):
+            success, number = parse_single(part.strip())
+            if not success:
+                return False, 0.0
+            value += number * factor
+        return True, value
 
     @staticmethod
     def to_radians(degrees: float) -> float:

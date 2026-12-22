@@ -187,7 +187,7 @@ class Parser10:
                                 # 파이선에서는 필요 없어서 StaticBackground 객체 주석
                                 #data.Backgrounds[command_indices[0]] = StaticBackground(None, 6, False, self.Plugin.CurrentOptions.ViewingDistance, time=0.0, vao=None)
                                 pass
-                            f = os.path.join(self.ObjectPath, arguments[0])
+                            f = Path.resolve_reference(self.ObjectPath, arguments[0])
 
                             # Uchibo 호환성 처리
                             if not os.path.exists(f) and arguments[0].lower() in ("back_mt.bmp", "back_mthigh.bmp", "bg_fine.bmp"):
@@ -199,7 +199,7 @@ class Parser10:
                             if not os.path.exists(f) and self.Plugin.CurrentOptions.EnableBveTsHacks:
                                 if arguments[0].lower().startswith("midland suburban line"):
                                     arguments[0] = "Midland Suburban Line Objects" + arguments[0][21:]
-                                    f = os.path.join(self.ObjectPath, arguments[0])
+                                    f = Path.resolve_reference(self.ObjectPath, arguments[0])
                                 elif command_indices[0] == 0:
                                     pass
                                     #파이선에서는 필요 없어서 주석

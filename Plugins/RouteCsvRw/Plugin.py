@@ -25,6 +25,7 @@ class Plugin(RouteInterface):
 
     def __init__(self):
         super().__init__()
+        self.MissingIncludes = []  # (파일, 포함한 파일, 행)
 
     def load(self, host: 'HostInterface', file_system: 'FileSystem', options: BaseOptions,
              train_manager_reference: object):

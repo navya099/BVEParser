@@ -45,10 +45,16 @@ class Fix1(unittest.TestCase):
         l,_=self.load('With Track\n$Include(하위\\child.txt:25)\n$Include(하위/CHILD.txt:100)\n150,.Pitch 0\n')
         blocks=l.current_route.route_data.Blocks
         self.assertEqual([b.Fog.track_position for b in blocks if b.FogDefined],[25,100])
-    def test_missing_include_fails_and_no_export(self):
-        _,err=self.load('With Track\n$Include(없는\\file.txt)\n100,.Pitch 0\n',False)
-        self.assertIn('$Include',err);self.assertIn('root.csv',err);self.assertIn('file.txt',err)
-        self.assertFalse((self.root/'output').exists())
+    def test_missing_include_is_skipped_and_reported(self):
+        l,_=self.load('With Track\n$Include(없는\\file.txt)\n100,.Pitch 5\n150,.Pitch 0\n')
+        self.assertEqual(l.current_route.route_data.Blocks[4].Pitch,0.005)
+        self.assertEqual(l.warnings,['없는\\file.txt (root.csv 2행)'])
+    def test_nested_include_is_relative_to_main_route(self):
+        sub=self.route/'본선';sub.mkdir()
+        (sub/'본선.txt').write_text('$Include(본선\\구배.txt)\n',encoding='utf-8')
+        (sub/'구배.txt').write_text('100,.Pitch 5\n',encoding='utf-8')
+        l,_=self.load('With Track\n$Include(본선\\본선.txt)\n150,.Pitch 0\n')
+        self.assertEqual(l.current_route.route_data.Blocks[4].Pitch,0.005);self.assertEqual(l.warnings,[])
     def test_cyclic_include_fails(self):
         (self.route/'child.txt').write_text('$Include(root.csv)\n',encoding='utf-8')
         _,err=self.load('With Track\n$Include(child.txt)\n100,.Pitch 0\n',False)
@@ -67,6 +73,6 @@ class Fix1(unittest.TestCase):
         p.unlink();self.assertFalse(Path(BVEPath.resolve_reference(self.obj,'foo.csv')).exists())
         self.assertTrue(BVEPath.is_absolute_path('/test'));self.assertFalse(BVEPath.is_absolute_path('ab\\test'))
     def test_directory_is_not_include_file(self):
-        (self.route/'child').mkdir();_,err=self.load('With Track\n$Include(child)\n100,.Pitch 0\n',False)
-        self.assertIn('$Include',err)
+        (self.route/'child').mkdir();l,_=self.load('With Track\n$Include(child)\n100,.Pitch 0\n')
+        self.assertEqual(len(l.warnings),1)
 if __name__=='__main__':unittest.main(verbosity=2)

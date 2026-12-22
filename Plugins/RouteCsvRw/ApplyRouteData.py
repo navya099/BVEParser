@@ -145,102 +145,68 @@ class Parser8:
             # Only a branch without an upcoming block needs this transformation.
             TrackTransformation = None
 
-            # rail-aligned objects
-            for railKey in data.Blocks[i].Rails:
-                if railKey > 0 and not data.Blocks[i].Rails[railKey].RailStarted and not \
-                        self.Plugin.CurrentRoute.Tracks[railKey].Elements[n].ContainsSwitch:
-                    # NOTE: If element contains a switch, it must be valid
-                    self.Plugin.CurrentRoute.Tracks[railKey].Elements[n].InvalidElement = True
+            # Orientation of the upcoming block, shared by every rail in this block
+            next_block = data.Blocks[i + 1] if i < len(data.Blocks) - 1 else None
+            if next_block is not None and len(data.Blocks[i].Rails) > 1:
+                direction2 = direction.clone()
+                position2_x = position.x + direction.x * c
+                position2_y = position.y + h
+                position2_z = position.z + direction.y * c
+                if a != 0.0:
+                    direction2.rotate(math.cos(-a), math.sin(-a))
+                if next_block.Turn != 0.0:
+                    ag = -math.atan(next_block.Turn)
+                    direction2.rotate(math.cos(ag), math.sin(ag))
+                r2 = next_block.CurrentTrackState.CurveRadius
+                if r2 != 0.0:
+                    s2 = data.BlockInterval
+                    if next_block.Pitch != 0.0:
+                        p2 = next_block.Pitch
+                        s2 = s2 / math.sqrt(1.0 + p2 * p2)
+                    b2 = s2 / abs(r2)
+                    a2 = 0.5 * np.sign(r2) * b2
+                    direction2.rotate(math.cos(-a2), math.sin(-a2))
+                # Secondary tracks do not generate yaw, as they have no concept of a curve,
+                # but rather are a straight line between two points
 
-                # rail
-                pos = 0
+            # rail-aligned objects
+            for railKey, rail in data.Blocks[i].Rails.items():
+                element = self.CurrentRoute.Tracks[railKey].Elements[n]
+                if railKey > 0 and not rail.RailStarted and not element.ContainsSwitch:
+                    # NOTE: If element contains a switch, it must be valid
+                    element.InvalidElement = True
 
                 if railKey != 0:
-                    RailTransformation = Transformation()
-                    planar, updown = 0.0, 0.0
                     # rails 1-infinity
-                    x = data.Blocks[i].Rails[railKey].RailStart.x
-                    y = data.Blocks[i].Rails[railKey].RailStart.y
-                    offset = Vector3(direction.y * x, y, -direction.x * x)
-                    pos = position + offset
-                    if i < len(data.Blocks) - 1 and railKey in data.Blocks[i + 1].Rails:
+                    x = rail.RailStart.x
+                    pos = Vector3(position.x + direction.y * x,
+                                  position.y + rail.RailStart.y,
+                                  position.z + -direction.x * x)
+                    if next_block is not None and railKey in next_block.Rails:
                         # take orientation of upcoming block into account
-                        direction2 = direction.clone()
-                        position2 = position.clone()
-                        position2.x += direction.x * c
-                        position2.y += h
-                        position2.z += direction.y * c
-                        if a != 0.0:
-                            direction2.rotate(math.cos(-a), math.sin(-a))
-                        if data.Blocks[i + 1].Turn != 0.0:
-                            ag = -math.atan(data.Blocks[i + 1].Turn)
-                            direction2.rotate(math.cos(ag), math.sin(ag))
-                        a2 = 0.0
-                        # double c2 = Data.BlockInterval;
-                        # double h2 = 0.0;
-                        if data.Blocks[i + 1].CurrentTrackState.CurveRadius != 0.0 and data.Blocks[i + 1].Pitch != 0.0:
-                            d2 = data.BlockInterval
-                            p2 = data.Blocks[i + 1].Pitch
-                            r2 = data.Blocks[i + 1].CurrentTrackState.CurveRadius
-                            s2 = d2 / math.sqrt(1.0 + p2 * p2)
-                            # h2 = s2 * p2;
-                            b2 = s2 / abs(r2)
-                            # c2 = Math.Sqrt(2.0 * r2 * r2 * (1.0 - Math.Cos(b2)))
-                            a2 = 0.5 * np.sign(r2) * b2
-                            direction2.rotate(math.cos(-a2), math.sin(-a2))
-                        elif data.Blocks[i + 1].CurrentTrackState.CurveRadius != 0.0:
-                            d2 = data.BlockInterval
-                            r2 = data.Blocks[i + 1].CurrentTrackState.CurveRadius
-                            b2 = d2 / abs(r2)
-                            # c2 = Math.Sqrt(2.0 * r2 * r2 * (1.0 - Math.Cos(b2)))
-                            a2 = 0.5 * np.sign(r2) * b2
-                            direction2.rotate(math.cos(-a2), math.sin(-a2))
-                        '''
-                        // else if (Data.Blocks[i + 1].Pitch != 0.0) {
-                        // double p2 = Data.Blocks[i + 1].Pitch;
-                        // double d2 = Data.BlockInterval;
-                        // c2 = d2 / Math.Sqrt(1.0 + p2 * p2);
-                        // h2 = c2 * p2;
-                        // }
-                        
-                        //These generate a compiler warning, as secondary tracks do not generate yaw, as they have no
-                        //concept of a curve, but rather are a straight line between two points
-                        //TODO: Revist the handling of secondary tracks ==> !!BACKWARDS INCOMPATIBLE!!
-                        /*
-                        double TrackYaw2 = Math.Atan2(Direction2.X, Direction2.Y);
-                        double TrackPitch2 = Math.Atan(Data.Blocks[i + 1].Pitch);
-                        Transformation GroundTransformation2 = new Transformation(TrackYaw2, 0.0, 0.0);
-                        Transformation TrackTransformation2 = new Transformation(TrackYaw2, TrackPitch2, 0.0);
-                        */
-                        '''
-                        x2 = data.Blocks[i + 1].Rails[railKey].RailEnd.x
-                        y2 = data.Blocks[i + 1].Rails[railKey].RailEnd.y
-                        offset2 = Vector3(direction2.y * x2, y2, -direction2.x * x2)
-                        pos2 = position2 + offset2
-                        r = Vector3(pos2.x - pos.x, pos2.y - pos.y, pos2.z - pos.z)
-                        r.normalize()
-                        RailTransformation.Z = r
-                        side_x, side_z = self.normalize(r.z, -r.x)
-                        RailTransformation.X = Vector3(side_x, 0.0, side_z)
-                        RailTransformation.Y = Vector3.cross(RailTransformation.Z, RailTransformation.X)
-                        planar = math.atan(data.Blocks[i + 1].Rails[railKey].MidPoint.x / c)
-                        updown = math.atan(data.Blocks[i + 1].Rails[railKey].MidPoint.y / c)
+                        rail_end = next_block.Rails[railKey].RailEnd
+                        x2 = rail_end.x
+                        forward = Vector3(position2_x + direction2.y * x2 - pos.x,
+                                          position2_y + rail_end.y - pos.y,
+                                          position2_z + -direction2.x * x2 - pos.z)
+                        forward.normalize()
+                        side_x, side_z = self.normalize(forward.z, -forward.x)
+                        side = Vector3(side_x, 0.0, side_z)
+                        up = Vector3.cross(forward, side)
                     else:
-                        planar = 0.0
-                        updown = 0.0
                         if TrackTransformation is None:
                             TrackTransformation = Transformation(math.atan2(direction.x, direction.y),
                                                                math.atan(data.Blocks[i].Pitch), 0.0)
                         RailTransformation = Transformation(TrackTransformation, 0.0, 0.0, 0.0)
-                    self.CurrentRoute.Tracks[railKey].Elements[n].StartingTrackPosition = starting_distance
-                    self.CurrentRoute.Tracks[railKey].Elements[n].WorldPosition = pos
-                    self.CurrentRoute.Tracks[railKey].Elements[n].WorldDirection = RailTransformation.Z
-                    self.CurrentRoute.Tracks[railKey].Elements[n].WorldSide = RailTransformation.X
-                    self.CurrentRoute.Tracks[railKey].Elements[n].WorldUp = RailTransformation.Y
-                    self.CurrentRoute.Tracks[railKey].Elements[n].CurveCant = data.Blocks[i].Rails[railKey].CurveCant
-                    self.CurrentRoute.Tracks[railKey].Elements[n].AdhesionMultiplier = data.Blocks[i].Rails[
-                        railKey].AdhesionMultiplier
-                    self.CurrentRoute.Tracks[railKey].Elements[n].IsDriveable = data.Blocks[i].Rails[railKey].IsDriveable
+                        forward, side, up = RailTransformation.Z, RailTransformation.X, RailTransformation.Y
+                    element.StartingTrackPosition = starting_distance
+                    element.WorldPosition = pos
+                    element.WorldDirection = forward
+                    element.WorldSide = side
+                    element.WorldUp = up
+                    element.CurveCant = rail.CurveCant
+                    element.AdhesionMultiplier = rail.AdhesionMultiplier
+                    element.IsDriveable = rail.IsDriveable
 
             # finalize block
             position.x += direction.x * c

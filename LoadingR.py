@@ -78,7 +78,14 @@ class Loading:
                 return
             success, error = (loader.export(output_dir, dxf_detail=True)
                               if self.dxf_detail else loader.export(output_dir))
-            outcome = ("success", "루트 로딩 및 추출 성공!") if success else (
+            text = "루트 로딩 및 추출 성공!"
+            missing = getattr(loader, "warnings", [])
+            if missing:
+                text += f"\n\n경고: $Include 파일 {len(missing)}개를 찾지 못해 해당 내용이 빠졌습니다.\n"
+                text += "\n".join(missing[:10])
+                if len(missing) > 10:
+                    text += f"\n외 {len(missing) - 10}개"
+            outcome = ("success", text) if success else (
                 "error", f"데이터 추출 실패: {error}")
         except Exception as ex:
             logger.exception("GUI 작업 오류")

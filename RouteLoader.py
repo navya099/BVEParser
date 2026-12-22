@@ -32,12 +32,16 @@ def _pause_gc(method):
 
 @_pause_gc
 def join_routes(join_file, output_dir, *, encoding=None, progress_callback=None):
-    """결합 파일에 적은 루트들을 이어 output_dir/route_joined.csv 로 저장. (성공, 오류, 경고 목록)"""
+    """루트들을 이어 output_dir/route_joined.csv 로 저장. (성공, 오류, 경고 목록)
+
+    join_file: 결합 파일 이름이나 route_join.Piece 목록"""
     from Plugins.RouteCsvRw.network.route_join import RouteJoiner, read_join_file
     try:
         if not output_dir:
             return False, "저장 경로가 지정되지 않았습니다.", []
-        joiner = RouteJoiner(read_join_file(os.path.expanduser(os.fspath(join_file))), encoding)
+        pieces = (join_file if isinstance(join_file, list)
+                  else read_join_file(os.path.expanduser(os.fspath(join_file))))
+        joiner = RouteJoiner(pieces, encoding)
         output_dir = os.path.abspath(os.path.expanduser(os.fspath(output_dir)))
         os.makedirs(output_dir, exist_ok=True)
         joiner.save(os.path.join(output_dir, "route_joined.csv"), progress_callback)

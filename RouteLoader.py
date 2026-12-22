@@ -34,10 +34,13 @@ class RouteLoader:
     """One route per instance. Call close() after loading/exporting."""
 
     def __init__(self, path: str, *, encoding=None, reverse=False, preview_only=False,
-                 reverse_path=None):
+                 reverse_path=None, forward_path=None):
         """reverse: export() 때 역방향 루트 CSV 도 만든다. preview_only: 구조물 없이 선형만 읽는다.
-        reverse_path: 역방향 열차가 달릴 선로. 'route', '측점:레일,...' 또는 파일 이름"""
+        reverse_path: 역방향 열차가 달릴 선로. 'route', '측점:레일,...' 또는 파일 이름
+        forward_path: 정방향 열차가 달릴 선로 (형식은 같다). export() 때 그 선로가 0번 레일인 루트를 만든다"""
         reverse = bool(reverse or reverse_path)
+        if forward_path and preview_only:
+            raise ValueError("선로를 바꾼 루트 생성은 미리보기 모드와 함께 사용할 수 없습니다.")
         if reverse and preview_only:
             raise ValueError("역방향 루트 생성은 미리보기 모드와 함께 사용할 수 없습니다.")
         self.path = os.path.abspath(os.path.expanduser(os.fspath(path)))
@@ -45,6 +48,8 @@ class RouteLoader:
         self.reverse = reverse
         self.reverse_path = reverse_path
         self.reverse_warnings: list[str] = []
+        self.forward_path = forward_path
+        self.forward_warnings: list[str] = []
         self.preview_only = preview_only
         self.encoding = None
         self.object_path = ""
@@ -150,6 +155,11 @@ class RouteLoader:
                 result = exporter.extract_and_save(route_data, self.current_route)
             if not result:
                 return False, "데이터 추출 실패"
+            if self.forward_path:
+                from Plugins.RouteCsvRw.network.forward_route import ForwardRouteWriter
+                writer = ForwardRouteWriter(route_data, self.current_route, self.object_path, self.forward_path)
+                writer.save(os.path.join(output_dir, "route_rerouted.csv"))
+                self.forward_warnings = writer.warnings
             if self.reverse:
                 from Plugins.RouteCsvRw.reverseclass.reverseroute import RouteReverser
                 reverser = RouteReverser(route_data, self.current_route, self.object_path, self.reverse_path)

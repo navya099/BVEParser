@@ -20,7 +20,9 @@ def askdirectory(parent=None):
 
 class Loading:
     def __init__(self, progress_bar, status_label, button_to_disable, *, dxf_detail=False, encoding=None,
-                 reverse=False, preview_only=False, reverse_path=None):
+                 reverse=False, preview_only=False, reverse_path=None,
+                 forward_path=None):
+        self.forward_path = forward_path
         self.dxf_detail = dxf_detail
         self.encoding = encoding
         self.reverse = reverse
@@ -63,6 +65,7 @@ class Loading:
             options = {key: value for key, value in (
                 ("encoding", self.encoding), ("reverse", self.reverse),
                 ("reverse_path", self.reverse_path if self.reverse else None),
+                ("forward_path", self.forward_path),
                 ("preview_only", self.preview_only)) if value}
             loader = RouteLoader(path, **options)
             success, error = loader.load(lambda p: self._events.put(("progress", p)))
@@ -87,7 +90,7 @@ class Loading:
                 text += "\n".join(missing[:10])
                 if len(missing) > 10:
                     text += f"\n외 {len(missing) - 10}개"
-            for warning in getattr(loader, "reverse_warnings", []):
+            for warning in [*getattr(loader, "forward_warnings", []), *getattr(loader, "reverse_warnings", [])]:
                 text += f"\n\n경고: {warning}"
             outcome = ("success", text) if success else (
                 "error", f"데이터 추출 실패: {error}")

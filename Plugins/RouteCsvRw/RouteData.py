@@ -67,6 +67,9 @@ class RouteData:
         self.Markers: 'Marker' = None
         self.RequestStops: list['StopRequest'] = []
         self.FirstUsedBlock: int = -1
+        self.SourceCommands: list[str] = []
+        self.SourceIsRW: bool = False
+        self.SourceUnits: tuple = (1.0,)
         self.ValueBasedSections: bool = False
         self.TurnUsed: bool = False
         self.line_ending_fix: bool = False

@@ -146,6 +146,9 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
         data.UnitOfSpeed = 0.277777777777778
         self.pre_process_options(expressions, data, unit_of_length, preview_only)
         self.preprocess_sort_by_track_position(unit_of_length, expressions)
+        # 해석하면서 글자가 바뀌기 전의 명령. 정방향 루트를 다시 적을 때 원문을 그대로 쓴다
+        data.SourceCommands = [e.Text for e in expressions]
+        data.SourceIsRW, data.SourceUnits = self.IsRW, tuple(unit_of_length)
         logger.debug('expressions 추출완료')
         self.parse_route_for_data2(file_name, encoding, expressions, unit_of_length, data, preview_only)
         logger.debug('루트파싱완료')

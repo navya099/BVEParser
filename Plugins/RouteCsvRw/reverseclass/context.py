@@ -22,6 +22,8 @@ def plain_text(value) -> str:
 
 
 class ReverseContext:
+    sign = -1  # 좌우와 회전 방향의 부호
+
     def __init__(self, data: RouteData, current_route: CurrentRoute):
         self.data = data
         self.route = current_route
@@ -48,7 +50,42 @@ class ReverseContext:
         """역방향 구간 k 가 지나는 정방향 블록. 종점 이후는 None"""
         return self.data.Blocks[self.last - 1 - k] if 0 <= k < self.node_count - 1 else None
 
+    def arriving(self, rail):
+        """이 노드에 도착하는 레일의 위치. 정방향에서 노드를 떠나는 위치(RailStart)다"""
+        return rail.RailStart
+
+    def leaving(self, rail):
+        return rail.RailEnd
+
     def add(self, track_position: float, command: str, first: bool = False):
         """first: 같은 측점의 다른 명령보다 먼저 적는다. 레일이 끝나기 전에 부속물부터 끝낼 때 쓴다."""
         commands = self.commands.setdefault(round(track_position, 6) + 0.0, [])
         commands.insert(0 if first else len(commands), command)
+
+
+class ForwardContext(ReverseContext):
+    """같은 기록기로 정방향 루트를 적는다. 블록과 측점의 순서가 그대로다."""
+    sign = 1
+
+    def __init__(self, data: RouteData, current_route: CurrentRoute, offset: float = 0.0):
+        """offset: 첫 블록의 측점"""
+        super().__init__(data, current_route)
+        self.offset = offset
+
+    def mirror(self, track_position: float) -> float:
+        return track_position + self.offset
+
+    def position(self, k: int) -> float:
+        return k * self.interval + self.offset
+
+    def node_block(self, k: int):
+        return self.data.Blocks[self.first + k]
+
+    def segment_block(self, k: int):
+        return self.data.Blocks[self.first + k] if 0 <= k < self.node_count - 1 else None
+
+    def arriving(self, rail):
+        return rail.RailEnd
+
+    def leaving(self, rail):
+        return rail.RailStart

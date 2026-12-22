@@ -33,6 +33,20 @@ python main_cui.py route.csv -o 저장폴더 --reverse    # route_reversed.csv �
 python main_cui.py route.csv -o 저장폴더 --preview    # 구조물 없이 선형만
 ```
 
+### 정방향 열차가 달릴 선로 고르기
+
+`--path` 로 선로를 지정하면 그 선로가 0번 레일이 된 정방향 루트 `route_rerouted.csv` 를 저장 폴더에 만듭니다. `.Switch` 를 쓰지 않으므로 분기기 명령 없이 주행할 수 있습니다. 경로를 적는 방법은 아래 `--reverse-path` 와 같습니다.
+
+```
+python main_cui.py route.csv -o 저장폴더 --path route      # 루트에 있는 .Switch 경로 그대로
+python main_cui.py route.csv -o 저장폴더 --path 경로.txt   # 한 줄에 "측점,레일" 또는 "측점;레일"
+```
+
+- 만든 파일을 원본 루트와 같은 폴더에 두고 실행하세요.
+- 역, 정차 위치, 안내방송, 신호 등은 원본 명령을 그대로 옮기고 측점만 새 선로의 길이에 맞춥니다.
+- 달리는 레일에 `.RailLimit` 이 있으면 `.Limit` 으로 바꾸고, 없으면 원래 0번 레일의 `.Limit` 을 씁니다.
+- `.RailBuffer`, `.PatternObj` 처럼 레일 번호에 딸린 일부 명령은 옮기지 않고 경고로 알립니다.
+
 ### 역방향 열차가 달릴 선로 고르기
 
 `--reverse-path` 로 역방향 루트의 0번 레일이 될 선로를 정합니다. 측점과 레일 번호는 모두 **정방향 루트 기준**입니다.

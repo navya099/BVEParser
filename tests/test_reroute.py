@@ -28,6 +28,9 @@ def parallel(curve=''):
     return HEADER + ''.join(f'{p},{command}\n' for p in sorted(lines) for command in lines[p])
 
 
+CURVED_ZERO = ('0,.Rail 1;4;0;1;50,.Wall 0;L;0\n100,.Curve 400;100,.Pitch 10\n150,.Rail 1;5;0.5;0;-30\n'
+               '200,.Turn 0.02,.Form 0;L;1;0\n250,.Curve -500;60,.Wall 1;R;0\n300,.RailEnd 1;6;0,.WallEnd 0\n'
+               '400,.Curve 0;20\n450,.Height 2\n500,.Pitch 0\n')
 CURVED = '200,.Curve 600;80|450,.Curve 0|700,.Curve -400;100|1000,.Curve 0|1375,.Curve 800;0'
 
 
@@ -325,6 +328,77 @@ class Reroute(ReverseRoundTrip):
             actual = ends(self.reroute(forward, path))
             for item in expected:
                 self.assertLess(min(math.dist(item, other) for other in actual), 0.05)
+
+    def forward(self, loader, path, name='w'):
+        loader.forward_path, loader.reverse = path, False
+        out = self.base / f'out_{name}'
+        ok, error = loader.export(out)
+        self.assertTrue(ok, error)
+        (out / 'route_rerouted.csv').replace(self.routes / f'{name}.csv')
+        return self.load(name)
+
+    def test_forward_route_on_another_rail(self):
+        """정방향도 지정한 선로가 0번이 되고 나머지는 월드 좌표에서 움직이지 않는다"""
+        for curve in ('', CURVED):
+            forward = self.load('f', parallel(curve))
+            result = self.forward(forward, '0:0,700:1')
+            path = [(0, 500, 0), (500, 550, 2), (550, 1500, 1)]
+            for station, point in sorted(self.points(result, 0).items())[:58]:  # 1450m 까지
+                rails = [r for a, b, r in path if a - 26 <= station < b + 26]
+                near = min(self.distance_to_rail(forward, r, point) for r in rails)
+                self.assertLess(near, 0.25, (curve, station))
+            # 원래 0번 레일은 550m 뒤에 1번 자리로 간다
+            for station in range(600, 1450, 50):
+                self.assertLess(self.distance_to_rail(result, 1, self.points(forward, 0)[station]), 0.1)
+            laid = self.points(result, 3)
+            self.assertEqual((min(laid), max(laid)), (1000, 1325))
+            before, after = self.objects(forward), self.objects(result, types=(0, 1))
+            for item in before:
+                self.assertLess(min(math.dist(item, other) for other in after), 0.05)
+            self.assertEqual([s.Name for s in result.current_route.Stations], ['가역', '나역'])
+
+    def test_forward_route_on_rail_zero_is_unchanged(self):
+        forward = self.load('f', HEADER + CURVED_ZERO)
+        result = self.forward(forward, '0:0')
+        for key in (0, 1):
+            a, b = self.points(forward, key), self.points(result, key)
+            self.assertEqual([s for s in a if s < 500], [s for s in b if s < 500])
+            for station, point in a.items():
+                self.assertLess(math.dist(point, b[station]), 1e-3)
+        for old, new in zip(forward.current_route.route_data.Blocks, result.current_route.route_data.Blocks):
+            self.assertEqual(old.CurrentTrackState.CurveRadius, new.CurrentTrackState.CurveRadius)
+            self.assertAlmostEqual(old.CurrentTrackState.CurveCant, new.CurrentTrackState.CurveCant)
+            self.assertAlmostEqual(old.Rails[1].CurveCant if 1 in old.Rails else 0,
+                                   new.Rails[1].CurveCant if 1 in new.Rails else 0)
+            self.assertEqual([(k, w.exists, int(w.direction)) for k, w in old.RailWall.items()
+                              if w.exists and old.Rails[k].RailStarted],
+                             [(k, w.exists, int(w.direction)) for k, w in new.RailWall.items() if w.exists])
+            self.assertEqual([(f.primary_rail, f.secondary_rail) for f in old.Forms],
+                             [(f.primary_rail, f.secondary_rail) for f in new.Forms])
+
+    def test_forward_route_keeps_other_commands(self):
+        """역, 정차, 방송은 원문 그대로, .Switch 는 없애고 .RailLimit 은 .Limit 으로"""
+        text = parallel().replace('With Track\n', 'With Train\n.Run(1) 3\nWith Track\n', 1)
+        text = text.replace('100,.Stop 0', '100,.Stop 0;2;3\n120,.Announce 안내.wav;40,.Back 1', 1)
+        text = text.replace('0,.Sta 가역;;;;L', '0,.Sta 가역;9.0010;9.0030;;L;;;;60;50', 1)
+        text = text.replace('500,.FreeObj 0', '500,.Switch 0;2;2,.RailLimit 2;45\n500,.FreeObj 0', 1)
+        text = text.replace('550,.RailEnd', '550,.Switch 2;1;1,.RailLimit 1;120\n550,.RailEnd', 1)
+        text = text.replace('1500,', '1450,.Limit 70\n1500,', 1)
+        forward = self.load('f', text)
+        self.forward(forward, 'route')
+        written = (self.routes / 'w.csv').read_text(encoding='utf-8-sig')
+        self.assertNotRegex(written, r'(?i)\.(switch|raillimit)')
+        for expected in ('.Run(1) 3', '.Sta 가역;9.0010;9.0030;;L;;;;60;50', '.Stop 0;2;3', '.Announce 안내.wav;40', '.Back 1'):
+            self.assertIn(expected, written)
+        limits = [line.strip(',') for line in written.splitlines() if line.startswith('.Limit')]
+        self.assertEqual(limits, ['.Limit 80', '.Limit 45', '.Limit 120'])
+
+    def test_forward_route_rejects_unit_of_length(self):
+        forward = self.load('f', 'With Options\n.UnitOfLength 0.9144\n' + parallel())
+        forward.forward_path = '0:0'
+        ok, error = forward.export(self.base / 'bad')
+        self.assertFalse(ok)
+        self.assertIn('UnitOfLength', error)
 
     def test_object_symmetry(self):
         def check(name, text):

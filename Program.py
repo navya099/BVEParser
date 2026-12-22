@@ -8,7 +8,7 @@ class Program(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BVE Parser for Python")
-        self.geometry("500x365")
+        self.geometry("520x400")
         self.loading = None
         self.dxf_detail = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(self, text="상세 평면 및 종단 DXF 추가 출력 (R5)",
@@ -24,6 +24,12 @@ class Program(tk.Tk):
         self.reverse_path_entry = ttk.Entry(path_row, textvariable=self.reverse_path, width=22, state="disabled")
         self.reverse_path_entry.pack(side="left")
         ttk.Button(path_row, text="파일", width=5, command=self._choose_path_file).pack(side="left")
+        self.forward_path = tk.StringVar(self)
+        forward_row = ttk.Frame(self)
+        forward_row.pack(pady=3)
+        ttk.Label(forward_row, text="정방향 주행 선로 (비우면 만들지 않음):").pack(side="left")
+        ttk.Entry(forward_row, textvariable=self.forward_path, width=22).pack(side="left")
+        ttk.Button(forward_row, text="파일", width=5, command=self._choose_forward_path).pack(side="left")
         self.preview_only = tk.BooleanVar(self, value=False)
         self.preview_button = ttk.Checkbutton(self, text="미리보기 전용 (선형만)",
                                               variable=self.preview_only, command=self._sync_modes)
@@ -54,9 +60,17 @@ class Program(tk.Tk):
 
         self.reverse_path_entry.config(state="normal" if self.reverse.get() else "disabled")
 
-    def _choose_path_file(self):
-        name = filedialog.askopenfilename(parent=self, title="주행 선로 파일 선택",
+    def _ask_path_file(self):
+        return filedialog.askopenfilename(parent=self, title="주행 선로 파일 선택",
                                           filetypes=[("텍스트", "*.txt *.csv"), ("All files", "*.*")])
+
+    def _choose_forward_path(self):
+        name = self._ask_path_file()
+        if name:
+            self.forward_path.set(name)
+
+    def _choose_path_file(self):
+        name = self._ask_path_file()
         if name:
             self.reverse.set(True)
             self.reverse_path.set(name)
@@ -68,6 +82,7 @@ class Program(tk.Tk):
         self.loading = Loading(self.progress, self.status, self.new_task_button,
                                dxf_detail=self.dxf_detail.get(),
                                reverse=self.reverse.get(), reverse_path=self.reverse_path.get().strip() or None,
+                               forward_path=self.forward_path.get().strip() or None,
                                preview_only=self.preview_only.get(),
                                encoding=None if self.encoding.get() == "자동 감지" else self.encoding.get())
         self.loading.run()

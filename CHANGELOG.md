@@ -4,6 +4,12 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-22 — 정방향 0번 레일 변경 (OpenBVE 실행 확인 필요)
+- 정방향 열차가 달릴 선로를 `--path`(CUI) 또는 입력칸(GUI)으로 지정하면 그 선로가 0번 레일인 `route_rerouted.csv` 를 만듦. 결과에는 `.Switch` 가 없음.
+- 레일과 구조물은 역방향과 같은 과정(`network/reroute.py`)으로 다시 적고, 나머지 명령은 원문 그대로 두고 측점만 맞춤(`network/forward_route.py`).
+- 달리는 레일의 `.RailLimit` 을 `.Limit` 으로 바꿈.
+- CSV 루트만 지원하며 `Options.UnitOfLength` 를 쓰는 루트는 지원하지 않음.
+
 ## - 2026-12-22 — 역방향 0번 레일 변경 (OpenBVE 실행 확인 필요)
 - 역방향 열차가 달릴 선로를 `--reverse-path`(CUI) 또는 입력칸(GUI)으로 지정. 레일 연결을 좌표로 찾아 건넘선을 지나는 경로를 자동으로 만든다. 사용법은 README 참고.
 - 구조 변경: 정방향 데이터 → 레일 연결망·경로(`network/rail_network.py`) → 새 0번 레일 선형(`network/geometry.py`) → 재배치(`network/reroute.py`) → 뒤집어 저장(`reverseclass`). 0번 레일을 그대로 쓰는 역방향도 같은 과정을 거친다.

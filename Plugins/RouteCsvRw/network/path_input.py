@@ -2,7 +2,7 @@
 
 - `route`                 : 루트에 적힌 .Switch 명령을 그대로 따른다
 - `0:1, 43300:2`          : 지나야 할 측점:레일. 사이의 분기기는 자동으로 찾는다
-- 파일                    : 한 줄에 `측점,레일`, 또는 `측점,.switch 0;2;...` 형식
+- 파일                    : 한 줄에 `측점,레일` 이나 `측점;레일;`, 또는 `측점,.switch 0;2;...` 형식
 """
 import os
 import re
@@ -11,6 +11,7 @@ from OpenBveApi.System.TextEncoding import TextEncoding
 from Plugins.RouteCsvRw.network.rail_network import PathError, PathSegment, RailNetwork
 
 _POINT = re.compile(r'\s*(\d+(?:\.\d+)?)\s*[:,]\s*(\d+)\s*')
+_LINE = re.compile(r'\s*(\d+(?:\.\d+)?)\s*[:,;]\s*(\d+)\s*(?:;.*)?')  # 뒤의 ; 부터는 주석
 _SWITCH = re.compile(r'\.switcht?\s*\(?\s*(\d+)\s*;\s*(\d+)', re.IGNORECASE)
 _NUMBER = re.compile(r'\d+(?:\.\d+)?')
 
@@ -47,23 +48,29 @@ def _add_point(points, match):
 
 
 def _read_file(path):
-    points, switches, position = {}, [], None
+    points, switches, position, unread = {}, [], None, None
     with open(path, encoding=TextEncoding.get_system_encoding_from_file(path), errors='replace') as file:
         for number, line in enumerate(file, 1):
             line = line.strip().lstrip('\ufeff')
-            if line.startswith(';'):
+            if not line or line.startswith(';'):
                 continue
-            match = _POINT.fullmatch(line.split(';')[0]) if '.' != line[:1] else None
+            match = _LINE.fullmatch(line)
             if match:
                 _add_point(points, match)
                 continue
+            known = False
             for token in (part.strip() for part in line.split(',')):
                 if _NUMBER.fullmatch(token):
-                    position = float(token)
+                    position, known = float(token), True
                     continue
                 switch = _SWITCH.match(token)
                 if switch:
+                    known = True
                     if position is None:
                         raise PathError(f'{number}행: .Switch 앞에 측점이 없습니다.')
                     switches.append((position, int(switch[1]), int(switch[2])))
+            if not known and unread is None:
+                unread = f'{number}행을 읽을 수 없습니다: {line[:40]!r}. "측점,레일" 이나 "측점;레일" 이어야 합니다.'
+    if unread and not switches:
+        raise PathError(unread)
     return points, switches

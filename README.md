@@ -40,7 +40,7 @@ python main_cui.py route.csv -o 저장폴더 --preview    # 구조물 없이 선
 ```
 python main_cui.py route.csv -o 저장폴더 --reverse-path 0:1             # 1번 레일(예: 상선)로 주행
 python main_cui.py route.csv -o 저장폴더 --reverse-path "10000:1,43300:2"  # 10000 에서 1번, 43300 에서 2번 레일
-python main_cui.py route.csv -o 저장폴더 --reverse-path 경로.txt          # 한 줄에 "측점,레일" 또는 "측점,.switch 0;2;..."
+python main_cui.py route.csv -o 저장폴더 --reverse-path 경로.txt          # 한 줄에 "측점,레일"(또는 "측점;레일") 이나 "측점,.switch 0;2;..."
 python main_cui.py route.csv -o 저장폴더 --reverse-path route            # 루트에 있는 .Switch 를 그대로 사용
 ```
 

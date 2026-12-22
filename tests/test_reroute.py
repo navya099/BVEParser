@@ -146,10 +146,39 @@ class Reroute(ReverseRoundTrip):
         file.write_text('; 측점,레일\n0,0\n700, 1\n', encoding='utf-8')
         self.assertEqual(self.path(forward, str(file)), expected)
 
+    def test_semicolon_path_file(self):
+        """루트의 .txt 처럼 ; 로 나눈 파일. 읽지 못한 줄은 행 번호와 함께 알린다"""
+        forward = self.load('f', parallel())
+        file = self.base / '경로.txt'
+        for text in ('0;0\r\n700;1;\r\n', '0,0;시점\n\n;주석\n700:1;본선\n'):
+            file.write_bytes(text.encode('utf-8'))
+            self.assertEqual(self.path(forward, str(file)), [(0, 500, 0), (500, 550, 2), (550, 1500, 1)])
+        file.write_text('0;0\n700 1\n', encoding='utf-8')
+        with self.assertRaisesRegex(PathError, '2행'):
+            self.path(forward, str(file))
+
+    def test_stated_switches(self):
+        """직접 지정한 전환은 0.5m 를 넘게 떨어져 있어도 잇고, 비용이 같으면 지정한 레일을 오래 달린다"""
+        forward = self.load('f', HEADER + '0,.Rail 1;0.7;0;0\n500,.Rail 1;0.7;0;0\n1000,.Pitch 0\n')
+        self.assertEqual(self.path(forward, '0:0,500:1'), [(0, 500, 0), (500, 1000, 1)])
+        with self.assertRaises(PathError):
+            self.path(self.load('g', HEADER + '0,.Rail 1;1.2;0;0\n1000,.Pitch 0\n'), '0:0,500:1')
+        together = self.load('h', HEADER + '0,.Rail 1;0;0;0\n1000,.Pitch 0\n')
+        self.assertEqual(self.path(together, '0:0,500:1'), [(0, 500, 0), (500, 1000, 1)])
+
+    def test_rail_missing_at_the_ends_is_extended(self):
+        """노선 끝에서 조금 모자란 레일은 곧게 이어 달리고 원래 0번 레일은 제자리에 둔다"""
+        forward = self.load('f', HEADER + '0,.Pitch 0\n100,.Rail 1;4;0;1\n300,.Curve 800\n900,.RailEnd 1;4;0\n1000,.Pitch 0\n')
+        self.assertEqual(self.path(forward, '0:1,1000:1'), [(0, 1000, 1)])
+        loader = self.reroute(forward, '0:1,1000:1')
+        for station in range(25, 1000, 50):  # 0m 는 역방향 종점이라 points 에 없다
+            point = self.points(forward, 0)[station]
+            self.assertLess(self.distance_to_rail(loader, 1, point), 0.05, station)
+
     def test_impossible_paths_are_explained(self):
         forward = self.load('f', parallel())
         for path, message in (('0:9', '9번 레일이 노선에 없습니다'), ('9000:1', '밖입니다'),
-                              ('0:3', '있는 구간: 1000~1350'), ('700:1,1400:0', '이어진 선로가 없습니다'),
+                              ('0:3', '있는 구간: 1000~1350'), ('0:3,200:3', '측점 200 에 3번'), ('700:1,1400:0', '이어진 선로가 없습니다'),
                               ('route', '.Switch 명령이 없습니다'), ('없는파일.txt', '읽을 수 없습니다'),
                               ('100:0,100:1', '서로 다른 레일')):
             with self.assertRaises(PathError) as caught:

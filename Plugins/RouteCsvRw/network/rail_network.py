@@ -26,12 +26,17 @@ class RailNetwork:
     MAX_SLOPE = 0.2  # 갈아탈 때 두 레일의 방향 차이. 이보다 크면 평면교차로 본다
     GENTLE_SLOPE = 0.13  # 8번 분기기(1/8) 정도. 이보다 급하면 다른 길이 없을 때만 쓴다
 
+    MAX_STATED_GAP = 1.0  # 바로 옮겨 타라고 직접 지정한 지점에서만 허용하는 간격
+    MAX_EXTENSION = 300.0  # m. 노선 끝에서 이보다 짧게 비는 레일은 곧게 이어 달린다
+    _KEEP_RAIL = 1e-4  # 비용이 비슷하면 지정한 레일을 오래 달린다
+
     def __init__(self, data):
         self.interval = data.BlockInterval
         self.first = max(0, data.FirstUsedBlock)
         last = math.ceil(data.TrackPosition / self.interval - 0.001)
         self.last = max(self.first, min(last, len(data.Blocks) - 1))
         blocks = data.Blocks[self.first:self.last + 1]
+        self.extended = {}  # 레일 -> 노선 끝까지 이어 붙인 구간 [(시작, 끝)]
         self.keys = sorted({key for block in blocks for key in block.Rails} | {0})
         self.index = {key: j for j, key in enumerate(self.keys)}
         shape = (len(blocks), len(self.keys))
@@ -83,7 +88,7 @@ class RailNetwork:
     def find_path(self, waypoints: dict[float, int]) -> list[PathSegment]:
         """지나야 할 {측점: 레일} 을 모두 지나면서 갈아타는 횟수가 가장 적은 경로"""
         nodes = len(self.active)
-        fixed = {}
+        fixed, missing = {}, []
         for position, rail in sorted(waypoints.items()):
             node = self.node(position)
             if not 0 <= node < nodes:
@@ -92,10 +97,14 @@ class RailNetwork:
                 raise PathError(f'{rail}번 레일이 노선에 없습니다.')
             segment = min(node, nodes - 2)  # 종점은 바로 앞 구간으로 판단
             if not self.active[segment, self.index[rail]]:
-                raise PathError(f'측점 {position:g} 에 {rail}번 레일이 없습니다. ({self._extent(rail)})')
+                if not self._extend(segment, rail):
+                    missing.append(f'측점 {position:g} 에 {rail}번 레일이 없습니다. ({self._extent(rail, position)})')
+                    continue
             if fixed.get(segment, rail) != rail:
                 raise PathError(f'측점 {position:g} 에 서로 다른 레일이 지정되었습니다.')
             fixed[segment] = rail
+        if missing:
+            raise PathError('\n'.join(missing))
 
         cost = np.where(self.active[0], 0.0, np.inf)
         previous = []
@@ -114,6 +123,17 @@ class RailNetwork:
                         price = cost[a] + 1.0 + self.gap(i, self.keys[a], self.keys[b]) + 30.0 * sharp
                         if price < new[b] - 1e-9:
                             new[b], came[b] = price, a
+                if i in fixed and reached is not None:
+                    # 바로 옮겨 타라고 지정한 곳은 손으로 놓은 레일이 조금 떨어져 있어도 잇는다
+                    a, b = self.index[fixed[reached]], self.index[fixed[i]]
+                    gap = self.gap(i, fixed[reached], fixed[i])
+                    if a != b and gap <= self.MAX_STATED_GAP and \
+                            abs(self.slope[i - 1, a] - self.slope[i, b]) <= self.MAX_SLOPE and \
+                            cost[a] + 1.0 + gap < new[b] - 1e-9:
+                        new[b], came[b] = cost[a] + 1.0 + gap, a
+                if reached is not None:
+                    new += self._KEEP_RAIL
+                    new[self.index[fixed[reached]]] -= self._KEEP_RAIL
                 if np.isfinite(cost).any() and not np.isfinite(new).any():
                     rails = [self.keys[j] for j in np.flatnonzero(np.isfinite(cost))]
                     broken = f' 측점 {self.position(i):g} 에서 {", ".join(map(str, rails[:5]))}번 레일이 끊깁니다.'
@@ -166,11 +186,39 @@ class RailNetwork:
                                 f'{segment.rail}번 레일이 끊깁니다.')
         return path
 
-    def _extent(self, rail: int) -> str:
+    def _extend(self, segment: int, rail: int) -> bool:
+        """노선 처음이나 끝에서 레일이 조금 모자라면 끝점의 간격 그대로 노선 끝까지 잇는다."""
+        column, last = self.index[rail], len(self.active) - 1
+        laid = np.flatnonzero(self.active[:, column])
+        if not len(laid):
+            return False
+        if segment < laid[0]:
+            start, end = 0, int(laid[0])
+            offset = self.leave[end, column].copy()
+        elif segment > laid[-1]:
+            start, end = int(laid[-1]) + 1, last
+            offset = self.arrive[start, column].copy()
+        else:
+            return False
+        if (end - start) * self.interval > self.MAX_EXTENSION:
+            return False
+        self.active[start:end, column] = True
+        self.leave[start:end, column] = self.arrive[start + 1:end + 1, column] = offset
+        if start == 0:
+            self.arrive[0, column] = offset
+        self.slope[start:end, column] = 0.0
+        self.extended.setdefault(rail, []).append((start, end))
+        return True
+
+    def _extent(self, rail: int, position: float) -> str:
         active = np.flatnonzero(self.active[:, self.index[rail]])
         if not len(active):
             return '사용되지 않는 레일'
         cuts = np.flatnonzero(np.diff(active) > 1)
         starts, ends = [active[0], *active[cuts + 1]], [*active[cuts], active[-1]]
         spans = [f'{self.position(int(a)):g}~{self.position(int(b) + 1):g}' for a, b in zip(starts, ends)]
-        return '있는 구간: ' + ', '.join(spans[:5]) + (' 등' if len(spans) > 5 else '')
+        if len(spans) > 4:  # 찾는 측점에서 가까운 구간만
+            near = sorted(range(len(spans)), key=lambda k: max(self.position(int(starts[k])) - position,
+                                                               position - self.position(int(ends[k]) + 1)))[:4]
+            return '가까운 구간: ' + ', '.join(spans[k] for k in sorted(near))
+        return '있는 구간: ' + ', '.join(spans)

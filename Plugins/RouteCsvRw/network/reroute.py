@@ -110,7 +110,7 @@ class Rerouter:
         if self.same:
             return cant
         if key != 0:
-            own = self.old[m].Rails[key].CurveCant
+            own = self.old[m].Rails[key].CurveCant if key in self.old[m].Rails else 0.0
             parallel = abs(self.network.slope[m, self.network.index[key]]) < self._PARALLEL
             cant = own if own != 0.0 else cant if parallel else 0.0
         if not self.data.SignedCant and cant * self.track.radius[n] <= 0.0:
@@ -275,6 +275,8 @@ class Rerouter:
             if block.Background >= 0:
                 active = block.Background
             backgrounds.append(active)
+        rails = self.structure.RailObjects or {}
+        empty = next((k for k in rails if self._is_empty(self._object_path(rails, k) or '')), None)
         for n, block in enumerate(self.blocks):
             old, segment = self.old[self.source[n]], self.segment[n]
             block.Rails.setdefault(0, Rail(2.0, 1.0, RailStarted=True))
@@ -286,6 +288,9 @@ class Rerouter:
                 block.RailType[slot] = rail_type
                 if slot and slot in block.Rails and key and key in old.Rails:
                     block.Rails[slot].CurveCant = old.Rails[key].CurveCant
+            rail = self.path[segment].rail
+            if empty is not None and any(a <= self.source[n] < b for a, b in self.network.extended.get(rail, ())):
+                block.RailType[0] = empty  # 원본에 없는 선로이므로 그리지 않는다
             for name in ('RailWall', 'RailDike'):
                 setattr(block, name, {self._slot(key, segment): copy.copy(value)
                                       for key, value in getattr(old, name).items()

@@ -15,6 +15,7 @@ import numpy as np
 from OpenBveApi.Math.Vectors.Vector2 import Vector2
 from OpenBveApi.Math.Vectors.Vector3 import Vector3
 from OpenBveApi.Routes.TrackElement import TrackElement
+from Plugins.RouteCsvRw.network.object_shape import turns_onto_itself
 from Plugins.RouteCsvRw.Structures.Block import Block
 from Plugins.RouteCsvRw.Structures.Route.Crack import Crack
 from Plugins.RouteCsvRw.Structures.Route.Form import Form
@@ -73,6 +74,7 @@ class Rerouter:
         self._alignment()
         self._rails()
         self._attributes()
+        self._find_rail_sections()
         self._free_objects()
         self._stations_and_limits()
         data = copy.copy(self.data)
@@ -333,6 +335,39 @@ class Rerouter:
             self.structure.FreeObjects[index] = path
         return self.sections[name(path)]
 
+    def _find_rail_sections(self):
+        """레일 오브젝트 중 돌리면 모양이 달라지는 것(터널, 교량 단면)을 찾아 빈 오브젝트로 바꿔 정의한다.
+
+        레일 번호와 종류는 그대로 두고 그림만 자유 오브젝트로 옮기므로 주행음 설정은 달라지지 않는다.
+        """
+        self.rail_sections = {}  # 레일 종류 -> 자유 오브젝트로 옮길 파일
+        rails = self.structure.RailObjects or {}
+        used = {t for block in self.old for key, t in enumerate(block.RailType)
+                if key == 0 or (key in block.Rails and block.Rails[key].RailStarted)}
+        for index in sorted(used):
+            path = self._object_path(rails, index)
+            if path and not self._is_empty(path) and not turns_onto_itself(path, self.interval):
+                self.rail_sections[index] = path
+        if not self.rail_sections:
+            return
+        empty = next((path for objects in vars(self.structure).values() if isinstance(objects, dict)
+                      for path in (self._object_path(objects, index) for index in objects)
+                      if path and self._is_empty(path)), None)
+        if empty is None:
+            self.rail_sections = {}
+            self.warnings.append('빈 오브젝트(null.csv)가 정의되어 있지 않아 레일 오브젝트를 .FreeObj 로 옮기지 않았습니다. '
+                                 '좌우가 다른 레일 오브젝트는 어긋나 보일 수 있습니다.')
+            return
+        names = [f"{i}: {path.replace(chr(92), '/').rsplit('/', 1)[-1]}" for i, path in self.rail_sections.items()]
+        logger.info('자유 오브젝트로 옮기는 레일 오브젝트: ' + ', '.join(names))
+        self.structure.RailObjects = copy.copy(rails)
+        for index in self.rail_sections:
+            self.structure.RailObjects[index] = empty
+
+    @staticmethod
+    def _is_empty(path: str) -> bool:
+        return path.replace('\\', '/').rsplit('/', 1)[-1].lower().startswith('null.')
+
     def _pole_objects(self, old, station) -> list:
         """이 블록에 서는 전주를 [(레일, 자유 오브젝트)] 로 바꾼다."""
         result = []
@@ -351,13 +386,18 @@ class Rerouter:
         return result
 
     def _section_objects(self, i: int, old) -> dict:
-        """전주와, 좌우를 바꿔 뒤집을 수 없는 벽과 둑을 {레일: [같은 자리의 자유 오브젝트]} 로 바꾼다."""
+        """전주와, 뒤집을 수 없는 레일 오브젝트, 벽, 둑을 {레일: [같은 자리의 자유 오브젝트]} 로 바꾼다."""
         result = {}
         station = (i + self.network.first) * self.interval
         for key, pole in self._pole_objects(old, station):
             result.setdefault(key, []).append(pole)
         if i >= len(self.old) - 1:
             return result
+        for key, rail_type in enumerate(old.RailType):
+            if rail_type in self.rail_sections and (
+                    key == 0 or (key in old.Rails and old.Rails[key].RailStarted)):
+                result.setdefault(key, []).append(
+                    FreeObj(station, self._free_index(self.rail_sections[rail_type]), Vector2(0.0, 0.0), 0.0))
         for walls in (old.RailWall, old.RailDike):
             for key, wall in walls.items():
                 if not wall.exists or self._is_pair(wall) or (

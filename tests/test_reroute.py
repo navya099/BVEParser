@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_reverse import HEADER, ReverseRoundTrip
 from OpenBveApi.Math.Vectors.Vector3 import Vector3
+from Plugins.RouteCsvRw.network.object_shape import turns_onto_itself
 from Plugins.RouteCsvRw.network.path_input import resolve_path
 from Plugins.RouteCsvRw.network.rail_network import PathError, RailNetwork
 
@@ -231,6 +232,52 @@ class Reroute(ReverseRoundTrip):
         data = self.reroute(forward, None).current_route.route_data
         self.assertEqual({o.Type for b in data.Blocks for v in b.RailFreeObj.values() for o in v}, {7, 8})
         self.assertEqual(sorted(data.Structure.FreeObjects), [0, 7, 8])
+
+    @staticmethod
+    def box(left, right):
+        return 'CreateMeshBuilder\n' + ''.join(
+            f'AddVertex,{x},{y},{z}\n' for x in (left, right) for y in (0, 1) for z in (0, 25))
+
+    def rail_objects(self):
+        """좌우가 같은 궤도와, 0번 레일에 매단 복선 터널. 빈 오브젝트"""
+        folder = self.base / 'Railway' / 'Object' / 'sub'
+        (folder / 'track.csv').write_text(self.box(-1, 1))
+        (folder / 'tunnel.csv').write_text(self.box(-3, 8))
+        (folder / 'null.csv').write_text('')
+        return HEADER.replace('.Rail(0) sub/r0.csv', '.Rail(0) sub/track.csv\n.Rail(5) sub/tunnel.csv\n'
+                                                     '.Rail(6) sub/null.csv')
+
+    def test_tunnel_on_rail_object_keeps_its_place(self):
+        """레일 오브젝트로 깐 터널은 뒤집히지 않으므로 자유 오브젝트로 옮기고, 궤도는 레일로 둔다"""
+        forward = self.load('f', self.rail_objects() + '0,.Rail 1;4;0;0\n100,.Rail 9;0;0;5,.Curve 500\n'
+                                                       '200,.RailEnd 9;0;0\n300,.Curve 0\n500,.Pitch 0\n')
+        points = self.points(forward, 0)
+        expected = []
+        for station in range(100, 200, 25):
+            a, b = points[station], points[station + 25]
+            yaw = math.atan2(b[0] - a[0], b[2] - a[2])
+            expected.append((*a, math.cos(yaw), math.sin(yaw)))
+        for path in (None, '0:1'):
+            backward = self.reroute(forward, path)
+            actual = self.objects(backward)
+            self.assertEqual(len(actual), 4)
+            for item in expected:
+                self.assertLess(min(math.dist(item, other) for other in actual), 0.03)
+            rails = backward.current_route.route_data.Structure.RailObjects
+            names = {index: Path(str(o[0] if isinstance(o, list) else o)).name for index, o in rails.items()}
+            self.assertEqual((names[0], names[5]), ('track.csv', 'null.csv'))
+
+    def test_object_symmetry(self):
+        def check(name, text):
+            path = self.base / name
+            path.write_text(text)
+            return turns_onto_itself(str(path), 25.0)
+        self.assertTrue(check('a.csv', self.box(-1, 1) + 'AddFace,0,1,3,2\nSetColor,9,9,9\n'))
+        self.assertTrue(check('b.csv', 'CreateMeshBuilder\nCube,1,1,12.5\nTranslate,0,0,12.5\n'))
+        self.assertTrue(check('c.b3d', '[MeshBuilder]\nVertex -1,0,0\nVertex 1,0,0\nVertex 1,0,25\nVertex -1,0,25\n'))
+        self.assertFalse(check('d.csv', self.box(-3, 8)))
+        self.assertFalse(check('e.csv', self.box(-1, 1) + 'Rotate,0,1,0,10\n'))  # 다루지 않는 명령
+        self.assertFalse(check('f.x', ''))
 
     def test_side_rails_reach_reversed_start(self):
         """새 0번 레일의 길이가 달라져도 옆 레일이 첫 블록부터 깔린다"""

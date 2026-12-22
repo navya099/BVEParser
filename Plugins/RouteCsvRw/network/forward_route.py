@@ -75,7 +75,7 @@ class ForwardRouteWriter:
     def _split_source(self):
         """(측점 없는 구역의 명령, [(측점, 이름, 인자, 원문)])"""
         header, track, states = [], [], {}
-        self.skipped_stations = 0
+        self.skipped_stations, self.skipped_name = 0, None  # 구간 앞에서 잘린 역의 수와 마지막 이름
         start = self.network.position(0)
         end = self.network.position(len(self.network.active) - 1)
         section, position = '', start
@@ -107,6 +107,7 @@ class ForwardRouteWriter:
                     states[_STATES[name]] = command
                 elif position < start and name in ('sta', 'station'):
                     self.skipped_stations += 1
+                    self.skipped_name = arguments.split(';')[0].strip()
         return header, [*states.values(), *track]
 
     def _header(self, source) -> list[str]:

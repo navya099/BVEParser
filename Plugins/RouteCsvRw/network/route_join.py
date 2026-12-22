@@ -57,6 +57,7 @@ class _Rendered:
     first: dict  # 시작 노드의 {레일: (x, y)}
     last: dict
     excess: float  # 끝 노드가 접속점보다 더 간 거리(m)
+    cut_station: str  # 시작점 앞에서 잘린 마지막 역
     warnings: list = field(default_factory=list)
 
 
@@ -139,7 +140,7 @@ def _render(loader, piece: Piece, last: bool, offset: float) -> _Rendered:
     first = {k: (r.RailStart.x, r.RailStart.y) for k, r in blocks[0].Rails.items() if k == 0 or r.RailStarted}
     ending = {k: (r.RailEnd.x, r.RailEnd.y) for k, r in blocks[n].Rails.items()
               if k == 0 or (k in blocks[n - 1].Rails and blocks[n - 1].Rails[k].RailStarted)}
-    return _Rendered(header, commands, n * writer.ctx.interval, first, ending, writer.rerouter.excess,
+    return _Rendered(header, commands, n * writer.ctx.interval, first, ending, writer.rerouter.excess, writer.skipped_name,
                      [f'{name}: {warning}' for warning in writer.warnings])
 
 
@@ -311,6 +312,7 @@ class RouteJoiner:
     def _append(self, part: _Rendered, offset: float, first: bool):
         changed = self._merge_definitions(part.header, first)
         commands = {p: [self._renumber(t, changed) for t in texts] for p, texts in part.commands.items()}
+        self._drop_cut_stops(commands, part.cut_station)
         if not first:
             start = round(offset, 6) + 0.0
             opening = commands.setdefault(start, [])
@@ -343,6 +345,21 @@ class RouteJoiner:
                 elif name in ('stop', 'stoppos'):
                     result.append((position, i, None))
         return result
+
+    def _drop_cut_stops(self, commands, cut_station):
+        """역은 시작점 앞에서 잘리고 정차 위치만 남으면 뺀다. 두면 앞 루트의 마지막 역에 붙는다."""
+        orphans = []
+        for item in self._stations(commands):
+            if item[2] is not None:
+                break
+            orphans.append(item)
+        before = self._stations(self.commands)
+        # 앞 루트의 마지막 역이 같은 역이고 정차 위치가 잘려 나갔으면 이어서 쓴다
+        if not orphans or before and before[-1][2] is not None and before[-1][2] == cut_station:
+            return
+        for position, i, _ in sorted(orphans, reverse=True):
+            del commands[position][i]
+        logger.info(f'시작점에서 잘린 {cut_station}역의 정차 위치를 뺐습니다.')
 
     def _merge_station(self, commands):
         """접속점에 걸친 역이 양쪽 루트에 다 있으면 하나로 만든다."""

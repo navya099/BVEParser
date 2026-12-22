@@ -7,11 +7,10 @@ _SIDES = {-1: 'L', 0: 'B', 1: 'R'}
 
 
 class ObjectReverse:
-    """선로변 구조물, 지상물, 지면과 배경"""
+    """선로변 구조물, 지상물, 지면과 배경. 전주는 Rerouter 가 자유 오브젝트로 바꿔 넘긴다."""
 
     @staticmethod
     def reverse(ctx: ReverseContext):
-        ObjectReverse._reverse_poles(ctx)
         ObjectReverse._reverse_walls(ctx, 'RailWall', '.Wall')
         ObjectReverse._reverse_walls(ctx, 'RailDike', '.Dike')
         ObjectReverse._reverse_forms(ctx)
@@ -33,39 +32,10 @@ class ObjectReverse:
             previous = state
 
     @staticmethod
-    def _reverse_poles(ctx: ReverseContext):
-        # 기둥은 구간이 아니라 측점이 간격의 배수인 노드에 서므로 노드 기준으로 옮긴다.
-        def state(k):
-            result = {}
-            for key, pole in ctx.node_block(k).RailPole.items():
-                if not pole.Exists or pole.Interval <= 0.0 or not ObjectReverse._laid(ctx, k, key):
-                    continue
-                interval = pole.Interval
-                if abs(ObjectReverse._phase(ctx.length, interval)) > 0.01:
-                    # 뒤집으면 배수 위치가 어긋나는 간격: 실제로 서는 노드만 하나씩 켠다.
-                    if abs(ObjectReverse._phase(ctx.mirror(ctx.position(k)), interval)) > 0.01:
-                        continue
-                    interval = ctx.interval
-                if pole.Mode == 0:
-                    location = 1.0 if pole.Location <= 0.0 else 0.0  # 좌우 교체
-                else:
-                    # 기준 레일에서 오른쪽 Mode 개 레일까지 덮는 문형: 덮는 범위를 좌우로 뒤집는다.
-                    location = pole.Mode - pole.Location
-                result[key] = f'{pole.Mode};{number(location)};{number(interval)};{pole.Type}'
-            return result
-
-        ObjectReverse._emit_changes(ctx, [state(k) for k in range(ctx.node_count)], '.Pole', '.PoleEnd')
-
-    @staticmethod
     def _laid(ctx, k: int, key: int) -> bool:
         """역방향 블록 k 에 레일이 놓여 있는가. 레일이 없으면 OpenBVE 가 부속물을 그리지 않는다."""
         block = ctx.segment_block(k)
         return key == 0 or (block is not None and key in block.Rails and block.Rails[key].RailStarted)
-
-    @staticmethod
-    def _phase(distance: float, interval: float) -> float:
-        ratio = distance / interval
-        return ratio - math.floor(ratio + 0.5)
 
     @staticmethod
     def _reverse_walls(ctx: ReverseContext, attribute: str, command: str):

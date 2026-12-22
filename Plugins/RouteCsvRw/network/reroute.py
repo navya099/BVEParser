@@ -39,7 +39,7 @@ class Rerouter:
         self.warnings: list[str] = []
         self.structure = copy.copy(data.Structure)
         self.structure.FreeObjects = copy.copy(data.Structure.FreeObjects)
-        self.sections = {}  # 벽, 둑, 전주 오브젝트의 경로 -> 새 .FreeObj 번호
+        self.sections = {}  # 오브젝트 경로 -> .FreeObj 번호
         # 갈아타는 노드의 새 번호와, 새 블록이 속한 경로 구간
         self.bounds = [0] + [self._node(s.start) for s in path[1:]] + [self.count]
         self.segment = np.zeros(self.count + 1, int)
@@ -284,12 +284,11 @@ class Rerouter:
                 block.RailType[slot] = rail_type
                 if slot and slot in block.Rails and key and key in old.Rails:
                     block.Rails[slot].CurveCant = old.Rails[key].CurveCant
-            for name in ('RailWall', 'RailDike', 'RailPole'):
+            for name in ('RailWall', 'RailDike'):
                 setattr(block, name, {self._slot(key, segment): copy.copy(value)
                                       for key, value in getattr(old, name).items()
                                       if self._laid(key, segment, n)
-                                      and (self._pole_path(value) is None if name == 'RailPole'
-                                           else self._is_pair(value))})
+                                      and self._is_pair(value)})
             for crack in old.Cracks:
                 block.Cracks.append(Crack(self._slot(crack.primary_rail, segment),
                                           self._slot(crack.secondary_rail, segment), crack.crack_type))
@@ -320,32 +319,43 @@ class Rerouter:
         obj = obj[0] if isinstance(obj, (list, tuple)) and obj else obj
         return obj if isinstance(obj, str) and obj else None
 
-    def _pole_path(self, pole):
-        """자유 오브젝트로 같은 자리에 옮길 수 있는 전주의 오브젝트 경로. 없으면 None
+    def _free_index(self, path: str) -> int:
+        """오브젝트 파일의 .FreeObj 번호. 이미 정의된 번호가 있으면 그대로 쓰고 없으면 뒤에 추가한다."""
+        def name(value):
+            return value.replace('\\', '/').lower()
+        if not self.sections:
+            for index in self.structure.FreeObjects:
+                defined = self._object_path(self.structure.FreeObjects, index)
+                if defined:
+                    self.sections.setdefault(name(defined), index)
+        if name(path) not in self.sections:
+            index = self.sections[name(path)] = max(self.structure.FreeObjects, default=-1) + 1
+            self.structure.FreeObjects[index] = path
+        return self.sections[name(path)]
 
-        문형 전주(Mode 1 이상)는 좌우를 뒤집는 명령이 없다. Mode 0 도 OpenBVE 가 좌우만 뒤집어 앞뒤가
-        바뀌므로, 정방향에서 이미 뒤집힌 것(Location > 0)이 아니면 그대로 옮긴다.
-        """
-        if not pole.Exists or pole.Interval <= 0.0 or (pole.Mode == 0 and pole.Location > 0.0):
-            return None
-        return self._object_path((self.structure.Poles or {}).get(pole.Mode), pole.Type)
-
-    def _add_section(self, result, key, path, station, x=0.0):
-        if path not in self.sections:
-            self.sections[path] = max(self.structure.FreeObjects, default=-1) + 1
-            self.structure.FreeObjects[self.sections[path]] = path
-        result.setdefault(key, []).append(FreeObj(station, self.sections[path], Vector2(x, 0.0), 0.0))
+    def _pole_objects(self, old, station) -> list:
+        """이 블록에 서는 전주를 [(레일, 자유 오브젝트)] 로 바꾼다."""
+        result = []
+        for key, pole in old.RailPole.items():
+            if not pole.Exists or pole.Interval <= 0.0 or (
+                    key and (key not in old.Rails or not old.Rails[key].RailStarted)):
+                continue
+            ratio = station / pole.Interval
+            path = self._object_path((self.structure.Poles or {}).get(pole.Mode), pole.Type)
+            if path is None or abs(ratio - math.floor(ratio + 0.5)) > 0.01:
+                continue
+            # Mode 0 의 Location > 0 은 좌우를 뒤집은 전주다. 자유 오브젝트는 뒤집을 수 없어 돌려서 반대편에 세운다
+            yaw = math.pi if pole.Mode == 0 and pole.Location > 0.0 else 0.0
+            across = -3.8 * pole.Location if pole.Mode else 0.0
+            result.append((key, FreeObj(station, self._free_index(path), Vector2(across, 0.0), yaw)))
+        return result
 
     def _section_objects(self, i: int, old) -> dict:
-        """좌우를 바꿔 뒤집을 수 없는 벽, 둑, 전주를 {레일: [같은 자리의 자유 오브젝트]} 로 바꾼다."""
+        """전주와, 좌우를 바꿔 뒤집을 수 없는 벽과 둑을 {레일: [같은 자리의 자유 오브젝트]} 로 바꾼다."""
         result = {}
         station = (i + self.network.first) * self.interval
-        for key, pole in old.RailPole.items():
-            path = self._pole_path(pole)
-            laid = key == 0 or (key in old.Rails and old.Rails[key].RailStarted)
-            if path is None or not laid or abs(station / pole.Interval - math.floor(station / pole.Interval + 0.5)) > 0.01:
-                continue
-            self._add_section(result, key, path, station, -3.8 * pole.Location if pole.Mode else 0.0)
+        for key, pole in self._pole_objects(old, station):
+            result.setdefault(key, []).append(pole)
         if i >= len(self.old) - 1:
             return result
         for walls in (old.RailWall, old.RailDike):
@@ -359,7 +369,8 @@ class Rerouter:
                     if path is None or path in used:
                         continue
                     used.add(path)
-                    self._add_section(result, key, path, station)
+                    result.setdefault(key, []).append(
+                        FreeObj(station, self._free_index(path), Vector2(0.0, 0.0), 0.0))
         return result
 
     # ---- 자유 오브젝트 ----

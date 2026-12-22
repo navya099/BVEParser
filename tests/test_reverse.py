@@ -209,9 +209,10 @@ class ReverseRoundTrip(unittest.TestCase):
         backward = self.reverse(forward, 'r')
         def stations(loader):
             return sorted(s.starting_distance for s in self.structures(loader)
-                          if s.category == 'pole' and s.starting_distance <= 125)
+                          if s.category in ('pole', 'freeobj') and s.starting_distance <= 125)
         self.assertEqual(stations(forward), [0, 50, 100])
         self.assertEqual(stations(backward), [25, 75, 125])
+        self.assertNotIn('.Pole', (self.routes / 'r.csv').read_text(encoding='utf-8-sig'))
 
     def test_forward_data_is_untouched(self):
         forward = self.load('f', HEADER + FULL)

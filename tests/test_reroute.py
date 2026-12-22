@@ -223,6 +223,15 @@ class Reroute(ReverseRoundTrip):
             for item in expected:
                 self.assertLess(min(math.dist(item, other) for other in actual), 0.03)
 
+    def test_defined_free_objects_are_reused(self):
+        """전주와 같은 파일이 .FreeObj 에 있으면 그 번호를 쓰고, 없는 것만 추가한다"""
+        header = HEADER.replace('.FreeObj(0)', '.FreeObj(7) sub/P0.csv\n.FreeObj(0)', 1)
+        forward = self.load('f', header.replace('sub/p0.csv', 'sub\\p0.csv') +
+                            '0,.Pole 0;0;0;50;0\n100,.Pole 0;1;0;50;0\n200,.PoleEnd 0\n300,.Pitch 0\n')
+        data = self.reroute(forward, None).current_route.route_data
+        self.assertEqual({o.Type for b in data.Blocks for v in b.RailFreeObj.values() for o in v}, {7, 8})
+        self.assertEqual(sorted(data.Structure.FreeObjects), [0, 7, 8])
+
     def test_side_rails_reach_reversed_start(self):
         """새 0번 레일의 길이가 달라져도 옆 레일이 첫 블록부터 깔린다"""
         text = parallel(CURVED).replace('1500,.Pitch 0', '1500,.Pitch 0,.Rail 1;4;0;1')

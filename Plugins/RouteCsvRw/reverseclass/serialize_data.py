@@ -32,9 +32,6 @@ class SerializeRouteData:
         for attribute, command in _STRUCTURES.items():
             for index, obj in (getattr(structure, attribute, None) or {}).items():
                 SerializeRouteData._add_object(lines, f'.{command}({index})', obj, object_path)
-        for mode, poles in (structure.Poles or {}).items():
-            for index, obj in poles.items():
-                SerializeRouteData._add_object(lines, f'.Pole({mode};{index})', obj, object_path)
         lines.append('With Texture')
         for index, obj in (ctx.data.Backgrounds or {}).items():
             SerializeRouteData._add_object(lines, f'.Background({index})', obj, object_path)

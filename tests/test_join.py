@@ -114,6 +114,18 @@ class Join(unittest.TestCase):
         joined = self.join('a.csv;0;1125;', 'a.csv;1100;;')
         self.assertEqual([s.Name for s in joined.current_route.Stations], ['가역', '나역'])
 
+    def test_stop_of_cut_station_is_dropped(self):
+        """뒤 루트에서 역이 잘리면 정차 위치도 빠지고, 같은 역이 앞 루트에 있으면 이어 쓴다."""
+        stops = lambda loader: [(s.StationIndex, s.TrackPosition) for b in loader.current_route.route_data.Blocks
+                                for s in b.StopPositions]
+        self.write('a', parallel())
+        self.write('b', parallel().replace('.Sta 가역', '.Sta 다역'))
+        joined = self.join('a.csv;0;700;', 'b.csv;50;;')
+        self.assertEqual([s.Name for s in joined.current_route.Stations], ['가역', '나역'])
+        self.assertEqual(stops(joined), [(0, 100.0), (1, 1850.0)])
+        joined = self.join('a.csv;0;1150;', 'a.csv;1150;;')
+        self.assertEqual(stops(joined), [(0, 100.0), (1, 1200.0)])
+
     def test_wrong_side_tracks_are_reported(self):
         self.write('a', parallel())
         self.write('b', parallel().replace('.Rail 1;4;0;1', '.Rail 1;-9;0;1'))

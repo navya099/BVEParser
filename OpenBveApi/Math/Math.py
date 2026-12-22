@@ -7,16 +7,24 @@ class NumberFormats:
     def try_parse_double_vb6(expression: str, unit_factors: list[float] = None)\
             -> tuple[bool, float]:
         def parse_single(s: str) -> float | None:
-            try:
-                return float(s.strip().lower().replace("d", "e"))
-            except ValueError:
+            # VB6 처럼 뒤에 붙은 문자는 무시한다 ("100m" -> 100). 대시 문자는 음수 부호로 본다
+            s = NumberFormats.trim_inside(s).lower().replace("d", "e")
+            if s[:1] in ('\ufffd', '\u2014', '\u2013'):
+                s = '-' + s[1:]
+            if s.lstrip('+-')[:1] not in tuple('0123456789.'):
                 return None
+            for n in range(len(s), 0, -1):
+                try:
+                    return float(s[:n])
+                except ValueError:
+                    continue
+            return None
 
         # 기본 값
         value = 0.0
 
         # 단순한 숫자 하나일 때
-        parsed = parse_single(expression)
+        parsed = parse_single(expression) if unit_factors is None or ':' not in expression else None
         if parsed is not None:
             if unit_factors:
                 value = parsed * unit_factors[-1]
@@ -53,6 +61,7 @@ class NumberFormats:
                 continue
         return False, 0.0
 
+    @staticmethod
     def try_parse_int_vb6(expression: str) -> tuple[bool, int]:
         """Parses an integer formatted as a Visual Basic 6 string."""
         expression = NumberFormats.trim_inside(expression)
@@ -75,43 +84,33 @@ class NumberFormats:
     @staticmethod
     def try_parse_double(expression: str, unit_factors: list[float]) -> tuple[bool, float]:
         """Parses a double from a string, supporting colon-separated units."""
-        try:
-            value = float(expression)
-            return True, value * unit_factors[-1]
-        except ValueError:
-            parts = expression.split(':')
-            if len(parts) > len(unit_factors):
+        def parse_single(text: str) -> tuple[bool, float]:
+            try:
+                number = float(text)
+            except ValueError:
                 return False, 0.0
+            # float() 은 "nan", "inf" 도 숫자로 받아들인다
+            return (True, number) if math.isfinite(number) else (False, 0.0)
 
-            value = 0.0
-            for i, part in enumerate(parts):
-                try:
-                    num = float(part.strip())
-                    j = i + len(unit_factors) - len(parts)
-                    value += num * unit_factors[j]
-                except ValueError:
-                    return False, 0.0
-            return True, value
+        return NumberFormats._parse_units(expression, unit_factors, parse_single)
 
     @staticmethod
     def try_parse_double_vb6_units(expression: str, unit_factors: list[float]) -> tuple[bool, float]:
         """Parses a VB6-style double with unit support."""
-        try:
-            value = float(expression)
-            return True, value * unit_factors[-1]
-        except ValueError:
-            parts = expression.split(':')
-            if len(parts) > len(unit_factors):
-                return False, 0.0
+        return NumberFormats._parse_units(expression, unit_factors, NumberFormats.try_parse_double_vb6)
 
-            value = 0.0
-            for i, part in enumerate(parts):
-                success, num = NumberFormats.try_parse_double_vb6(part.strip())
-                if not success:
-                    return False, 0.0
-                j = i + len(unit_factors) - len(parts)
-                value += num * unit_factors[j]
-            return True, value
+    @staticmethod
+    def _parse_units(expression: str, unit_factors: list[float], parse_single) -> tuple[bool, float]:
+        parts = expression.split(':')
+        if len(parts) > len(unit_factors):
+            return False, 0.0
+        value = 0.0
+        for part, factor in zip(parts, unit_factors[len(unit_factors) - len(parts):]):
+            success, number = parse_single(part.strip())
+            if not success:
+                return False, 0.0
+            value += number * factor
+        return True, value
 
     @staticmethod
     def to_radians(degrees: float) -> float:

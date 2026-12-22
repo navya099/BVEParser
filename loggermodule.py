@@ -1,23 +1,19 @@
+"""Portable file logging, isolated from GUI and CUI."""
 import logging
 import os
+import tempfile
+from pathlib import Path
 
-# 디렉토리 존재 여부 확인 및 생성
-log_directory = r"c:\temp"
-if not os.path.exists(log_directory):
-    os.makedirs(log_directory)
-
-# 전역 로거 설정
-logger = logging.getLogger("my_app")  # 특정한 로거 이름 사용
-logger.setLevel(logging.DEBUG)  # 로깅 레벨 설정
-
-# 파일 핸들러 추가
-file_handler = logging.FileHandler(r"c:\temp\OpenBveforPythonLog.csv", mode='w')
-file_handler.setLevel(logging.DEBUG)
-
-# 로그 포맷 설정
-formatter = logging.Formatter("%(asctime)s,%(levelname)s,%(message)s", datefmt="%H:%M:%S")
-file_handler.setFormatter(formatter)
-
-# 핸들러 중복 추가 방지
+log_directory = Path(os.environ.get('BVE_LOG_DIR') or (r'C:\temp' if os.name == 'nt' else tempfile.gettempdir()))
+logger = logging.getLogger('my_app')
+logger.setLevel(logging.DEBUG)
 if not logger.handlers:
-    logger.addHandler(file_handler)  # 파일 핸들러만 추가
+    try:
+        log_directory.mkdir(parents=True, exist_ok=True)
+        # Separate process logs avoid truncating another running GUI/CUI log.
+        file_handler = logging.FileHandler(log_directory / f'OpenBveforPythonLog-{os.getpid()}.csv', mode='w', encoding='utf-8')
+    except OSError:
+        file_handler = logging.StreamHandler()
+    file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(logging.Formatter('%(asctime)s,%(levelname)s,%(message)s', datefmt='%H:%M:%S'))
+    logger.addHandler(file_handler)

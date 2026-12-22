@@ -8,13 +8,14 @@ from .Structures.Expression import Expression
 from OpenBveApi.Math.Math import NumberFormats
 from .Structures.PositionedExpression import PositionedExpression
 from OpenBveApi.System.TextEncoding import TextEncoding
+from OpenBveApi.System.Path import Path
 
 
 class Parser1:
     def __init__(self):
         super().__init__()  # 💡 중요!
     def preprocess_split_into_expressions(self, file_name, lines, allow_rw_route_description,
-                                          track_position_offset=0.0):
+                                          track_position_offset=0.0) -> list[Expression]:
         expressions = []  # 기본 생성자를 사용할 경우
         e = 0
         # full-line rw comments
@@ -32,11 +33,11 @@ class Parser1:
                         case ';':
                             if level == 0:
                                 lines[i] = lines[i][:j].rstrip()
-                                j = len(lines[i])
+                                break
 
                         case '=':
                             if level == 0:
-                                j = len(lines[i])
+                                break
 
         # parse
         for i in range(len(lines)):
@@ -148,8 +149,9 @@ class Parser1:
                     expressions.append(Expression(file_name, t, i + 1, c + 1, track_position_offset))
         return expressions
 
-    def preprocess_chr_rnd_sub(self, file_name, encoding, expressions):
+    def preprocess_chr_rnd_sub(self, file_name: str, encoding: str, expressions: list[Expression]):
         subs = []
+        source_encodings = {os.path.abspath(file_name): encoding}
         open_ifs = 0
         i = 0
         while i < len(expressions):
@@ -297,21 +299,25 @@ class Parser1:
                                         offset = 0.0
 
                                     try:
-                                        files.append(os.path.join(os.path.dirname(file_name), file))
-                                    except Exception as ex:
+                                        # OpenBVE 는 중첩된 $Include 도 메인 루트 파일의 폴더를 기준으로 찾는다.
+                                        # 거기에 없을 때만 포함한 파일의 폴더에서 찾는다.
+                                        resolved = Path.resolve_reference(os.path.dirname(file_name), file)
+                                        if not os.path.isfile(resolved):
+                                            nested = Path.resolve_reference(os.path.dirname(expressions[i].File), file)
+                                            if os.path.isfile(nested):
+                                                resolved = nested
+                                        if not os.path.isfile(resolved):
+                                            raise FileNotFoundError(f'파일이 없습니다: {resolved}')
+                                    except (OSError, ValueError) as ex:
+                                        # 원본과 같이 이 $Include 만 건너뛰고 계속 읽는다. 사용자에게는 목록으로 알린다.
+                                        logger.error(f"$Include file {file!r} could not be resolved{epilog}: {ex}")
+                                        self.Plugin.MissingIncludes.append(
+                                            (file, expressions[i].File, expressions[i].Line))
+                                        expressions[i].Text = ''
                                         continue_with_next_expression = True
-                                        logger.error(f"The filename {file} contains invalid characters in {t} {epilog}")
-                                        expressions.pop(i)
-                                        i -= 1
                                         break
-
+                                    files.append(resolved)
                                     offsets.append(offset)
-                                    if not os.path.exists(files[ia]):
-                                        continue_with_next_expression = True
-                                        logger.error(f"The file {file} could not be found in {t} {epilog}")
-                                        expressions.pop(i)
-                                        i -= 1
-                                        break
 
                                     if 2 * ia + 1 < len(args):
                                         success, out = NumberFormats.try_parse_double_vb6(args[2 * ia + 1])
@@ -344,25 +350,29 @@ class Parser1:
 
                                     # Get the text encoding of our $Include file
 
-                                    include_encoding = TextEncoding.get_system_encoding_from_file(files[chosen_index])
-                                    if include_encoding != encoding:
-                                        # If the encodings do not match, add a warning
-                                        # This is not critical, but it's a bad idea to mix and match character
-                                        # encodings within a routefile, as the auto-detection may sometimes be wrong
-                                        logger.warning(f"The text encoding of the $Include file "
-                                              f"{str(files[chosen_index])} does not match that of the base routefile.")
-                                    with open(files[chosen_index], 'r', encoding=include_encoding, errors='ignore') as f:
-                                        lines = f.readlines()
+                                    parent_encoding = source_encodings.get(os.path.abspath(expressions[i].File), encoding)
+                                    parent_chain = getattr(expressions[i], 'IncludeChain', (os.path.realpath(expressions[i].File),))
+                                    include_path = os.path.realpath(files[chosen_index])
+                                    if include_path in parent_chain:
+                                        raise ValueError(f"Cyclic $Include{epilog}: {include_path}")
+                                    lines, include_encoding = TextEncoding.read_lines(
+                                        files[chosen_index], default_encoding=parent_encoding)
+                                    source_encodings[os.path.abspath(files[chosen_index])] = include_encoding
+                                    if include_encoding not in (encoding, 'ascii'):
+                                        logger.warning("The text encoding of the $Include file %s (%s) differs from the base routefile (%s).",
+                                                       files[chosen_index], include_encoding, encoding)
                                     expr = self.preprocess_split_into_expressions(
                                         files[chosen_index], lines, False,
                                         offsets[chosen_index] + expressions[i].TrackPositionOffset)
 
+                                    for included in expr:
+                                        included.IncludeChain = (*parent_chain, include_path)
                                     if len(expr) == 0:
                                         # 표현식이 없으면 제거
                                         expressions.pop(i)
                                     else:
                                         # 표현식이 있으면 교체
-                                        expressions = expressions[:i] + expr + expressions[i + 1:]
+                                        expressions[i:i+1] = expr
                                     i -= 1
                                     continue_with_next_expression = True
 
@@ -382,18 +392,14 @@ class Parser1:
             i += 1
         # handle comments introduced via chr, rnd, sub
         # 기존 expressions 리스트에서 주석과 빈 줄 제거
-        expressions = [
+        expressions[:] = [
             expr for expr in expressions
             if expr.Text.strip() and not expr.Text.strip().startswith(';')
         ]
 
-        return expressions
-
-    def preprocess_sort_by_track_position(self, unitfactors: List[float],
-                                          expressions: List[Expression]) -> List[Expression]:
+    def preprocess_sort_by_track_position(self, unitfactors: List[float], expressions: List[Expression]):
 
         p = []
-        n = 0
         a = -1.0
         number_check = not self.IsRW
 
@@ -403,28 +409,24 @@ class Parser1:
                 if expressions[i].Text.startswith('[') and expressions[i].Text.endswith(']'):
                     s = expressions[i].Text[1:-1].strip()
                     number_check = s.lower() == "railway"
-            if number_check:
-                try:
-                    x = float(expressions[i].Text)
-                    x += expressions[i].TrackPositionOffset
-                    if x >= 0.0:
-                        if self.Plugin.CurrentOptions.EnableBveTsHacks:
-                            match os.path.basename(expressions[i].File.lower()):
-                                case "balloch - dumbarton central special nighttime run.csv":
-                                    pass
-                                case "balloch - dumbarton central summer 2004 morning run.csv":
-                                    if x != 0 or a != 4125:
-                                        # Misplaced comma in the middle of the line causes this to be interpreted as a track position
-                                        a = x
-                                case _:  # 기본 동작(c# default)
-                                    a = x
-                        else:
-                            a = x
-                    else:
-                        logger.error(
-                            f'Negative track position encountered at line {str(expressions[i].Line)}, column {str(expressions[i].Column)} in file {expressions[i].File}')
-                except ValueError as ex:
-                    p.append(PositionedExpression(a, expressions[i]))
+            success, x = (NumberFormats.try_parse_double(expressions[i].Text, unitfactors)
+                          if number_check else (False, 0.0))
+            if not success:
+                # 측점이 아닌 표현식은 모두 유지한다 (RW 의 [Railway] 이외 구간 포함)
+                p.append(PositionedExpression(a, expressions[i]))
+                continue
+            x += expressions[i].TrackPositionOffset
+            if x < 0.0:
+                logger.error(
+                    f'Negative track position encountered at line {expressions[i].Line}, column {expressions[i].Column} in file {expressions[i].File}')
+                continue
+            # Misplaced comma in the middle of the line causes this to be interpreted as a track position
+            if (self.Plugin.CurrentOptions.EnableBveTsHacks and x == 0 and a == 4125 and
+                    os.path.basename(expressions[i].File.lower()) in (
+                        "balloch - dumbarton central special nighttime run.csv",
+                        "balloch - dumbarton central summer 2004 morning run.csv")):
+                continue
+            a = x
         p.sort(key=lambda e: e.track_position)
         a = -1.0
         e = []  # Expression 객체를 담을 리스트
@@ -438,6 +440,5 @@ class Parser1:
 
             e.append(pe.expression)
 
-        expressions = e
-
-        return expressions
+        # in-place 교체: 호출자가 가진 리스트 객체를 그대로 갱신
+        expressions[:] = e

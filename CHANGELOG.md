@@ -4,6 +4,54 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-21 — 브랜치 통합, 원본 파서와의 차이 수정 (Windows·실제 루트 확인 필요)
+- `exporter_module`, `reverse-mode` 브랜치를 통합. 나머지 브랜치는 이미 main에 포함되어 있었음.
+- 역방향 루트: `--reverse`(CUI) 또는 체크박스(GUI)로 저장 폴더에 `route_reversed.csv` 출력. 미리보기: `--preview`.
+- 역방향에서 변환하지 않는 항목: 신호, 구간(Section), 트랜스폰더, 행선 변경, Crack, Brightness, 역 시각표·통과 경보·음향.
+- **좌표가 바뀔 수 있는 수정**: `.Turn` 반영, `Options.UnitOfLength`/`BlockLength` 단위 적용, 측선 캔트 단위(mm→m), 다선 전주의 좌우 부호.
+- 파서: `Options.CantBehavior`, `.Sta` 인수 위치, `HH.MMSS` 시각, RW의 [Railway] 외 구역 유지, `명령 (인수)` 형식에서 인수 끝 두 글자가 잘리던 문제, RW에서 `EnableBveTsHacks` 사용 시 중단되던 문제.
+- `$Include` 경로는 원본과 같이 항상 메인 루트 파일 폴더를 기준으로 찾고, 파일이 없으면 건너뛰고 목록을 경고로 표시.
+- 실제 루트 31개로 확인. 대형 루트 로딩·추출 시간이 약 절반으로 감소.
+- 미구현: `$Chr`/`$Rnd`/`$Sub`/`$If`, Cycle·Train 네임스페이스.
+
+## - 2026-12-10 — R6-C large-route optimization (Windows validation pending)
+- R6-B user validation complete; frozen baseline.
+- Bulk DXF vertices, conservative independent state copies, unnecessary transformation elimination, and global route-reference cleanup.
+- 72/72 regression tests; 84/84 standard + 28/28 large-route outputs matched. 500km synthetic detailed export: 21.739s → 13.465s. See EXPORTER_REFACTOR_R6_C.md and raw benchmark logs for limitations.
+
+## - 2026-12-10 — Exporter refactor R4 (Windows validation pending)
+- R3 user confirmed normal operation; baseline frozen.
+- Independent TXT/CSV/JSON/DXF/LandXML snapshot writers with common interface and optional Python API format selection.
+- Preserve default output ordering, legacy methods, parser and geometry engines; defer DXF dependency import.
+- 39 automated tests passed (32 existing + 7 new); 72/72 R3 output comparisons matched (66 byte-identical, 6 DXF geometry comparisons).
+- Windows real-route validation and DXF modernization remain pending.
+
+## - 2026-12-10 — Exporter refactor R3 (Windows validation pending)
+- R2 user confirmed normal operation; baseline frozen.
+- Correct rail-relative object insertion positions, add shared StructureExtractor and JSON categories for rail-aligned FreeObj, Dike, Pole, Form/Roof edges.
+- Register missing structure definitions and preserve Wall/Dike/Pole block state without aliasing.
+- 32 automated tests passed in isolated processes; 47 unchanged R2 outputs + 1 verified intentional JSON expansion.
+- GroundFreeObj coordinates, center mesh deformation, rotation/mirroring metadata and Windows real-route validation remain open.
+
+## - 2026-12-10 — Exporter refactor R2 (Windows validation pending)
+- R1 user confirmed normal operation; frozen baseline for R2.
+- New RouteDataExtractor and RouteExportData snapshot: single track/block traversal, shared main-track coordinates, typed legacy records.
+- Separate legacy TXT serialization; retain original BVEExporter API and all 12 output formats.
+- 23/23 automated tests passed (including Linux/Xvfb GUI); 48/48 R1 output comparisons matched.
+- Wall geometry, actual large route performance and Windows R2 validation remain open.
+
+## - 2026-12-10 — Exporter refactor R1 (Windows validation pending)
+- Centralized BVE coordinate conversion, horizontal direction and rail basis creation; preserved output order and data schemas.
+- Replaced repeated station scans with first-match dictionary indexing and removed read-only deep copy.
+- Unified LandXML point writing; removed repeated DXF profile bounds computation.
+- 8 adapter + 5 integration + 5 helper tests passed; 48/48 output comparisons across four real parser fixtures.
+- Existing wall geometry type mismatch and inactive legacy DXF converter are out of scope.
+
+## - 2026-12-10 — GUI/CUI integration fix (Windows validation pending)
+- Shared route loader and exporter contract; Tk-safe GUI; CLI export and load-only modes.
+- Corrected progress lifecycle, RW comment scan, and headless DXF import.
+- 8 adapter tests and 5 real integration tests passed on Linux/Xvfb.
+
 ##  - 2025-09-21
 -   인터페이스 분리(GUI,CUI)
 - OPENBVE 패키지를 독립 
@@ -53,3 +101,23 @@
 - `🧹 Removed`: 삭제된 기능
 - `📦 Structure`: 내부 구조 리팩토링/변경
 
+
+## R5 — DXF modernization
+- Optional alignment_detail.dxf and profile.dxf; default 12 outputs preserved.
+- Added detail options, GUI checkbox, CLI flag, and R5 regression tests.
+- 46 tests passed; 72/72 R4 comparisons matched. See EXPORTER_REFACTOR_R5.md.
+
+## R6-A — R6-1 / R6-2
+- Fixed stale rail-object cache across extractions; horizontal LandXML lengths, bearings and arc geometry corrected. UTC header metadata added.
+- 54 tests passed; 78 unchanged outputs and 6 validated intentional XML changes across six R5 comparisons. See EXPORTER_REFACTOR_R6_A.md. R6 final release remains pending.
+
+## 2026-12-10 — Exporter refactor R6-B (user validation pending)
+- R6-A user validation completed; approved baseline preserved.
+- Shared BOM/legacy codec detection, strict root/include decoding, nested include paths, GUI/CUI codec override, RW Station defaults, UTF-16 object detection.
+- 54 prior + 11 new tests passed across separate runs; 84/84 R6-A output comparisons matched.
+- Ambiguous legacy encodings, Windows real-route and large-route performance testing remain open.
+
+## R6-C-FIX1
+- Resolve mixed BVE path separators and uniquely matched filesystem case for Includes and object registrations; reject missing/cyclic Include chains.
+- Instantiate independent Fog records; fix initial Fog color and RGB validation.
+- 80 automated tests and 84 baseline output comparisons passed. Real 441.7km command parse passed; ApplyRouteData killed before completion (memory limit suspected/observed OOM event). 121 object registration misses remain for FIX2.

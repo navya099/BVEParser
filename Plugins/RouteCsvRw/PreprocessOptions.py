@@ -9,7 +9,7 @@ class Parser2:
     def __init__(self):
         super().__init__()  # 💡 중요!
     def pre_process_options(self, expressions: List[Expression], data: RouteData,
-                            unit_of_length: List[float], preview_only: bool) -> RouteData:
+                            unit_of_length: List[float], preview_only: bool):
         section = ''
         section_always_prefix = False
         # process expressions
@@ -106,7 +106,7 @@ class Parser2:
                                           f'{str(expressions[j].Line)}, column {str(expressions[j].Column)} in file '
                                           f'{expressions[j].File}')
                                 else:
-                                    unit_of_length = []
+                                    factors = []
 
                                     for i, arg in enumerate(arguments):
                                         # 기본값: 마지막이면 1.0, 아니면 0.0
@@ -127,7 +127,9 @@ class Parser2:
                                                 f"{expressions[j].File}")
                                             value = 1.0 if i == len(arguments) - 1 else 0.0
 
-                                        unit_of_length.append(value)
+                                        factors.append(value)
+                                    # in-place 로 바꿔야 호출자에게 전달된다
+                                    unit_of_length[:] = factors
 
                             case "options.unitofspeed":
                                 if len(arguments) < 1:
@@ -238,4 +240,3 @@ class Parser2:
                                               f'{expressions[j].File}')
                                         mode = 0
                                     self.Plugin.CurrentOptions.EnableBveTsHacks = (mode == 1)
-        return data

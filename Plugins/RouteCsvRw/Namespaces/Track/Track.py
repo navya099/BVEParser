@@ -24,6 +24,7 @@ from RouteManager2.SignalManager.SafetySystems import SafetySystem
 from RouteManager2.SignalManager.SectionTypes import SectionType
 from RouteManager2.SignalManager.SignalObject import SignalObject
 from RouteManager2.Stations.RouteStation import RouteStation
+from RouteManager2.Climate.Fog import Fog
 from OpenBveApi.System.Path import Path
 from OpenBveApi.Colors.Color24 import Color24
 from Plugins.RouteCsvRw.Structures.Signals.Section import Section
@@ -50,7 +51,7 @@ class Parser7:
 
     def parse_track_command(self, command: TrackCommand, arguments: list[str], filename: str,
                             unit_of_length: list[float], expression: Expression, data: RouteData, block_index: int,
-                            preview_only: bool, is_rw: bool, rail_index: int = 0) -> RouteData:
+                            preview_only: bool, is_rw: bool, rail_index: int = 0):
         match command:
             case TrackCommand.RailStart | TrackCommand.Rail:
                 idx = 0
@@ -60,12 +61,12 @@ class Parser7:
                         logger.error(f'RailIndex is invalid in {command} at line '
                                      f'{expression.Line} , column {expression.Column}'
                                      f' in file {expression.File}')
-                        return data
+                        return
                 if idx < 1:
                     logger.error(f'RailIndex is expected to be positive in {command} at line '
                                  f'{expression.Line} , column {expression.Column}'
                                  f' in file {expression.File}')
-                    return data
+                    return
                 if command == TrackCommand.RailStart:
                     if idx in data.Blocks[block_index].Rails and data.Blocks[block_index].Rails[idx].RailStarted:
                         logger.error(
@@ -148,8 +149,8 @@ class Parser7:
                             logger.error(f'CantInMillimeters is invalid in {command} at line {expression.Line}'
                                          f', column {expression.Column} in file {expression.File}')
                         cant = 0.0
-                else:
-                    cant *= 0.001
+                    else:
+                        cant *= 0.001
                 current_rail.CurveCant = cant
                 data.Blocks[block_index].Rails[idx] = current_rail
 
@@ -161,17 +162,17 @@ class Parser7:
                         logger.error(f'RailIndex {idx} is invalid in {command} at line '
                                      f'{expression.Line} , column {expression.Column}'
                                      f' in file {expression.File}')
-                        return data
+                        return
                 if idx == 0:
                     logger.error(f'The command {command} is invalid for Rail 0 at line '
                                  f'{expression.Line} , column {expression.Column}'
                                  f' in file {expression.File}')
-                    return data
+                    return
                 if idx < 0 or idx not in data.Blocks[block_index].Rails \
                         or not data.Blocks[block_index].Rails[idx].RailStarted:
                     logger.error(f'RailIndex {idx} references a non-existing rail in {command} at line '
                                  f'{expression.Line} , column {expression.Column} in file {expression.File}')
-                    return data
+                    return
                 if idx not in data.Blocks[block_index].Rails:
                     data.Blocks[block_index].Rails[idx] = Rail(2.0, 1.0)
 
@@ -379,7 +380,7 @@ class Parser7:
                                          f'{expression.Line}, column {expression.Column} '
                                          f'in file {expression.File}')
                             r = 128
-                    elif r < 0 or r > 255:
+                    if r < 0 or r > 255:
                         logger.error(f'RedValue must be 0–255 in {command} at line '
                                      f'{expression.Line}, column {expression.Column} '
                                      f'in file {expression.File}')
@@ -392,7 +393,7 @@ class Parser7:
                                          f'{expression.Line}, column {expression.Column} '
                                          f'in file {expression.File}')
                             g = 128
-                    elif g < 0 or g > 255:
+                    if g < 0 or g > 255:
                         logger.error(f'GreenValue must be 0–255 in {command} at line '
                                      f'{expression.Line}, column {expression.Column} '
                                      f'in file {expression.File}')
@@ -405,21 +406,18 @@ class Parser7:
                                          f'{expression.Line}, column {expression.Column} '
                                          f'in file {expression.File}')
                             b = 128
-                    elif b < 0 or b > 255:
+                    if b < 0 or b > 255:
                         logger.error(f'BlueValue must be 0–255 in {command} at line '
                                      f'{expression.Line}, column {expression.Column} '
                                      f'in file {expression.File}')
                         b = 0 if b < 0 else 255
 
-                    if start < end:
-                        data.Blocks[block_index].Fog.start = float(start)
-                        data.Blocks[block_index].Fog.end = float(end)
-                    else:
-                        data.Blocks[block_index].Fog.start = self.CurrentRoute.NoFogStart
-                        data.Blocks[block_index].Fog.end = self.CurrentRoute.NoFogEnd
-
-                    data.Blocks[block_index].Fog.color = Color24(r, g, b)
-                    data.Blocks[block_index].FogDefined = True
+                    if not start < end:
+                        start = self.CurrentRoute.NoFogStart
+                        end = self.CurrentRoute.NoFogEnd
+                    block = data.Blocks[block_index]
+                    block.Fog = Fog(float(start), float(end), Color24(r, g, b), data.TrackPosition)
+                    block.FogDefined = True
 
             case TrackCommand.Section | TrackCommand.SectionS:
                 if not preview_only:
@@ -1388,7 +1386,7 @@ class Parser7:
                                          f"column {expression.Column} in file {expression.File}")
                             dep = -1.0
                 passalarm = 0
-                if len(arguments) > 4 and len(arguments[3]) > 0:
+                if len(arguments) >= 4 and len(arguments[3]) > 0:
                     success, passalarm = NumberFormats.try_parse_int_vb6(arguments[3])
                     if not success:
                         logger.error(f"PassAlarm is invalid in Track.Sta at line {expression.Line},"
@@ -1396,12 +1394,12 @@ class Parser7:
                         passalarm = 0
 
                 door = Direction.Both
-                if len(arguments) > 5 and len(arguments[4]) > 0:
+                if len(arguments) >= 5 and len(arguments[4]) > 0:
                     door = self.find_direction(arguments[4], "Track.Sta", False, expression.Line, expression.File)
                     if door == Direction.Invalid:
                         door = Direction.Both
                 stop = 0
-                if len(arguments) > 6 and len(arguments[5]) > 0:
+                if len(arguments) >= 6 and len(arguments[5]) > 0:
                     success, stop = NumberFormats.try_parse_int_vb6(arguments[5])
                     if not success:
                         logger.error(f"ForcedRedSignal is invalid in Track.Sta at line {expression.Line},"
@@ -1448,7 +1446,7 @@ class Parser7:
                         logger.error(f'StopDuration is invalid in Track.Sta at line {expression.Line},'
                                      f"column {expression.Column} in file {expression.File}")
                         halt = 15.0
-                elif halt < 0:
+                if halt < 0:
                     logger.error(
                         f'StopDuration is expected to be non-negative in Track.Sta at line  {expression.Line},'
                         f"column {expression.Column} in file {expression.File}")
@@ -1456,7 +1454,7 @@ class Parser7:
                     halt = 5.0
                 jam = 100.0
                 if len(arguments) >= 10 and len(arguments[9]) > 0:
-                    success, jam = NumberFormats.try_parse_double_vb6(arguments[8])
+                    success, jam = NumberFormats.try_parse_double_vb6(arguments[9])
                     if not success:
                         logger.error(f'PassengerRatio is invalid in Track.Sta at line {expression.Line},'
                                      f"column {expression.Column} in file {expression.File}")
@@ -1479,7 +1477,7 @@ class Parser7:
                                              f"column {expression.Column} in file {expression.File}")
                             else:
                                 radius = 30.0
-                                arrsnd = self.Plugin.CurrentHost.register_sound(f, radius)
+                                depsnd = self.Plugin.CurrentHost.register_sound(f, radius)
                 tdt, tnt = None, None
                 if not preview_only:
                     ttidx = 0
@@ -1624,6 +1622,8 @@ class Parser7:
                 if len(arguments) >= 1 and len(arguments[0]) > 0:
                     self.CurrentRoute.Stations[self.CurrentStation].Name = arguments[0]
 
+                arr = -1.0
+                dep = -1.0
                 if len(arguments) >= 2 and arguments[1].strip():
                     arg = arguments[1].strip()
 
@@ -1699,9 +1699,9 @@ class Parser7:
                         stop = 0
                 device = 0
                 if len(arguments) >= 5 and len(arguments[4]) > 0:
-                    if arguments[6].lower() == 'ats':
+                    if arguments[4].lower() == 'ats':
                         device = 0
-                    elif arguments[6].lower() == 'atc':
+                    elif arguments[4].lower() == 'atc':
                         device = 1
                     else:
                         success, device = NumberFormats.try_parse_int_vb6(arguments[4])
@@ -1905,17 +1905,14 @@ class Parser7:
                                 data.Blocks[block_index].Rails[idx].RailStarted:
                             logger.warning(f'RailIndex {idx} could be out of range in Track.Pole at line '
                                            f"{expression.Line} ,column {expression.Column} in file {expression.File}")
-                        # Make sure RailPole is a list of proper RailPole objects
-                        if idx >= len(data.Blocks[block_index].RailPole):
-                            # Extend with *new* RailPole instances
-                            missing = idx + 1 - len(data.Blocks[block_index].RailPole)
-                            data.Blocks[block_index].RailPole.extend(Pole() for _ in range(missing))
-
-                            # Now safe to assign
-                            data.Blocks[block_index].RailPole[idx].Mode = 0
-                            data.Blocks[block_index].RailPole[idx].Location = 0
-                            data.Blocks[block_index].RailPole[idx].Interval = 2.0 * data.BlockInterval
-                            data.Blocks[block_index].RailPole[idx].Type = 0
+                        # C#은 ARRAY 기반이라서 파이선에 대응하려면 DICT로 바꿔야함 260613
+                        if idx not in data.Blocks[block_index].RailPole:
+                            pole = Pole()
+                            pole.Mode = 0
+                            pole.Location = 0
+                            pole.Interval = 2.0 * data.BlockInterval
+                            pole.Type = 0
+                            data.Blocks[block_index].RailPole[idx] = pole
 
                         typ = data.Blocks[block_index].RailPole[idx].Mode
                         sttype = data.Blocks[block_index].RailPole[idx].Type
@@ -1983,7 +1980,7 @@ class Parser7:
                                          f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                             idx = 0
 
-                    if idx < 0 or idx >= len(data.Blocks[block_index].RailPole):
+                    if idx < 0 or idx not in data.Blocks[block_index].RailPole:
                         logger.error(f'RailIndex {idx} does not reference an existing pole in Track.PoleEnd at line '
                                      f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                     else:
@@ -2015,7 +2012,7 @@ class Parser7:
                         dir = Parser9.find_direction(arguments[1], "Track.Wall", True, expression.Line, expression.File)
 
                     if dir in [Direction.Invalid, Direction.Null]:
-                        return data
+                        return
                     sttype = 0
                     if len(arguments) >= 3 and len(arguments[2]) > 0:
                         success, sttype = NumberFormats.try_parse_int_vb6(arguments[2])
@@ -2104,7 +2101,7 @@ class Parser7:
                         dir = Parser9.find_direction(arguments[1], "Track.Dike", True, expression.Line, expression.File)
 
                     if dir in [Direction.Invalid, Direction.Null]:
-                        return data
+                        return
                     sttype = 0
                     if len(arguments) >= 3 and len(arguments[2]) > 0:
                         success, sttype = NumberFormats.try_parse_int_vb6(arguments[2])
@@ -2279,7 +2276,7 @@ class Parser7:
                         '''
                         logger.error(f'An insufficient number of arguments was supplied in Track.FreeObj at line '
                                      f"{expression.Line} ,column {expression.Column} in file {expression.File}")
-                        return data
+                        return
                     idx, sttype = 0, 0
                     if len(arguments) >= 1 and len(arguments[0]) > 0:
                         success, idx = NumberFormats.try_parse_int_vb6(arguments[0])
@@ -2300,8 +2297,8 @@ class Parser7:
                         logger.error(f'FreeObjStructureIndex is expected to be non-negative in Track.FreeObj at line '
                                      f"{expression.Line} ,column {expression.Column} in file {expression.File}")
                     else:
-                        if idx >= 0 and idx not in data.Blocks[block_index].Rails or not \
-                                data.Blocks[block_index].Rails[idx].RailStarted:
+                        if idx >= 0 and (idx not in data.Blocks[block_index].Rails or not \
+                                data.Blocks[block_index].Rails[idx].RailStarted):
                             logger.warning(f'RailIndex {idx} could be out of range in Track.FreeObj at line '
                                            f"{expression.Line} ,column {expression.Column} in file {expression.File}")
 
@@ -2472,4 +2469,3 @@ class Parser7:
                 pass
             case TrackCommand.RailAdhesion:
                 pass
-        return data

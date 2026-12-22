@@ -1,8 +1,9 @@
+from OpenBveApi.System.TextEncoding import TextEncoding
 import math
 from typing import List
 
 from loggermodule import logger
-from uitl import Util
+from utils.util import Util
 
 from RouteManager2.Climate.Fog import Fog
 from RouteManager2.CurrentRoute import CurrentRoute
@@ -23,7 +24,7 @@ from .PreprocessOptions import Parser2
 from .Functions import Parser4
 from .RouteData import RouteData
 from .Preprocess import Parser1
-from OpenBveApi.Objects.ObjectInterface import ObjectInterface, CompatabilityHacks
+from OpenBveApi.Objects.ObjectInterface import CompatabilityHacks
 from OpenBveApi.Routes.TrackDirection import TrackDirection
 from Plugins.RouteCsvRw.Structures.Trains.StopRequest import StopRequest
 from .Namespaces.Track.TrackCommands import TrackCommand
@@ -35,7 +36,7 @@ from OpenBveApi.Math.Math import NumberFormats
 
 
 class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Parser8, Parser9, Parser10, Parser11):
-    EnabledHacks: CompatabilityHacks = None
+    EnabledHacks: CompatabilityHacks = CompatabilityHacks()
 
     def __init__(self):
         super().__init__()
@@ -54,6 +55,8 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
     def parse_route(self, file_name: str, is_rw: bool, encoding: str, train_path: str,
                     object_path: str, sound_path: str, preview_only: bool, host_plugin: Plugin):
         self.Plugin = host_plugin
+        # hacks are per route, never carried over from the previous one
+        Parser.EnabledHacks = CompatabilityHacks()
 
         self.CurrentRoute = host_plugin.CurrentRoute
 
@@ -77,14 +80,14 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
         data = RouteData(preview_only)
         if not preview_only:
             data.Blocks[0].Background = 0
-            data.Blocks[0].Fog = Fog(self.CurrentRoute.NoFogStart, self.CurrentRoute.NoFogEnd, Color24.Grey, 0)
+            data.Blocks[0].Fog = Fog(self.CurrentRoute.NoFogStart, self.CurrentRoute.NoFogEnd, Color24.Grey(), 0)
             data.Blocks[0].Cycle = [-1]
             data.Blocks[0].Height = 0.3 if self.IsRW else 0
             data.Blocks[0].GroundFreeObj = []  # Empty list
             data.Blocks[0].RailFreeObj = {}
             data.Blocks[0].RailWall = {}  # Empty dictionary
             data.Blocks[0].RailDike = {}  # Empty dictionary
-            data.Blocks[0].RailPole = []  # Empty list (equivalent to empty array in C#)
+            data.Blocks[0].RailPole = {}  # Empty dictionary
             data.Markers = []  # Empty list
             data.RequestStops = []  # Empty list
             #PoleFolder = os.path.join(CompatibilityFolder, "Poles")  # Path.Combine equivalent in Python
@@ -120,39 +123,39 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
             data.TimetableNighttime = 'Texture(None, None, None, None)'
             data.Structure.WeatherObjects = ObjectDictionary()
             data.Structure.LightDefinitions = {}
-        data = self.parse_route_for_data(file_name, encoding, data, preview_only)
+        self.parse_route_for_data(file_name, encoding, data, preview_only)
 
         if self.Plugin.Cancel:
             self.Plugin.IsLoading = False
             return
-        data = self.apply_route_data(file_name, data, preview_only)
+        self.apply_route_data(file_name, data, preview_only)
+        # 익스포터 활용을 위해 route_data를 속성에 할당
+        self.CurrentRoute.route_data = data
         logger.debug('루트적용완료')
 
 
     def parse_route_for_data(self, file_name: str, encoding: str, data: RouteData,
-                             preview_only: bool) -> RouteData:
-        with open(file_name, 'r', encoding=encoding, errors='ignore') as f:
-            lines: List[str] = f.readlines()
+                             preview_only: bool):
+        lines, encoding = TextEncoding.read_lines(file_name, encoding)
 
         expressions = self.preprocess_split_into_expressions(file_name, lines, True)
-        expressions = self.preprocess_chr_rnd_sub(file_name, encoding, expressions)
+        self.preprocess_chr_rnd_sub(file_name, encoding, expressions)
         unit_of_length = [1.0]
         # Set units of speed initially to km/h
         # This represents 1km/h in m/s
         data.UnitOfSpeed = 0.277777777777778
-        data = self.pre_process_options(expressions, data, unit_of_length, preview_only)
-        expressions = self.preprocess_sort_by_track_position(unit_of_length, expressions)
+        self.pre_process_options(expressions, data, unit_of_length, preview_only)
+        self.preprocess_sort_by_track_position(unit_of_length, expressions)
         logger.debug('expressions 추출완료')
-        data = self.parse_route_for_data2(file_name, encoding, expressions, unit_of_length, data, preview_only)
+        self.parse_route_for_data2(file_name, encoding, expressions, unit_of_length, data, preview_only)
         logger.debug('루트파싱완료')
         self.CurrentRoute.UnitOfLength = unit_of_length
-        return data
 
 
 
     # parse route for data
-    def parse_route_for_data2(self, file_name: str, encoding: str, expressions: List["Expression"],
-                              unit_of_length: list[float], data: RouteData, preview_only: bool) -> RouteData | None:
+    def parse_route_for_data2(self, file_name: str, encoding: str, expressions: list[Expression],
+                              unit_of_length: list[float], data: RouteData, preview_only: bool):
         current_station = -1
         current_stop = -1
         current_section = 0
@@ -164,7 +167,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
         self.CurrentRoute.Tracks[0].Direction = TrackDirection.Forwards
         self.CurrentRoute.Stations: List[RouteStation] = []
 
-        data.RequestStops = List[StopRequest]
+        data.RequestStops = []
         progress_factor = 0.3333 if len(expressions) == 0 else 0.3333 / len(expressions)
         # process non-track namespaces
         # Check for any special-cased fixes we might need
@@ -264,10 +267,10 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                     command_indices, command = self.find_indices(command, expressions[j])
 
                     # process command
-                    if not command.isspace():
+                    if command and not command.isspace():
                         period = command.find('.')
                         name_space = ''
-                        if period != 1:
+                        if period != -1:
                             name_space = command[:period].lower()
                             command = command[period + 1:]
                         command = command.lower()
@@ -276,7 +279,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                             case 'options':
                                 parsed_option_command, success = Util.try_parse_enum(OptionsCommand, command)
                                 if success:
-                                    data = self.parse_option_command(parsed_option_command, arguments, unit_of_length,
+                                    self.parse_option_command(parsed_option_command, arguments, unit_of_length,
                                                                      expressions[j], data, preview_only)
                                 else:
                                     logger.error(
@@ -286,7 +289,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                             case 'route':
                                 parsed_route_command, success = Util.try_parse_enum(RouteCommand, command)
                                 if success:
-                                    data = self.parse_route_command(parsed_route_command, arguments, command_indices[0],
+                                    self.parse_route_command(parsed_route_command, arguments, command_indices[0],
                                                                     file_name,
                                                                     unit_of_length, expressions[j], data, preview_only)
                                 else:
@@ -300,7 +303,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                                 parsed_structure_command, success = Util.try_parse_enum(StructureCommand, command)
                                 if success:
 
-                                    data = self.parse_structure_command(parsed_structure_command, arguments,
+                                    self.parse_structure_command(parsed_structure_command, arguments,
                                                                         command_indices, file_name, encoding,
                                                                         expressions[j], data, preview_only)
                                 else:
@@ -390,10 +393,10 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                         command = command.replace('.Void', '')
 
                     # process command
-                    if not command.isspace():
+                    if command and not command.isspace():
                         period = command.find('.')
                         name_space = ''
-                        if period != 1:
+                        if period != -1:
                             name_space = command[:period].lower()
                             command = command[period + 1:]
                         if name_space.lower().startswith('signal'):
@@ -404,7 +407,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                             case 'track':
                                 parsed_command, success = Util.try_parse_enum(TrackCommand, command)
                                 if success:
-                                    data = self.parse_track_command(parsed_command, arguments, file_name,
+                                    self.parse_track_command(parsed_command, arguments, file_name,
                                                                     unit_of_length,
                                                                     expressions[j], data, block_index, preview_only,
                                                                     self.IsRW)
@@ -420,7 +423,7 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                                         command = command[period + 1:]
                                         parsed_command, success = Util.try_parse_enum(TrackCommand, command)
                                         if success:
-                                            data = self.parse_track_command(command, arguments, file_name,
+                                            self.parse_track_command(parsed_command, arguments, file_name,
                                                                             unit_of_length,
                                                                             expressions[j], data, block_index,
                                                                             preview_only, self.IsRW)
@@ -453,4 +456,3 @@ class Parser(Parser1, Parser2, Parser3, Parser4, Parser5, Parser6, Parser7, Pars
                             case _:
                                 logger.warning(f'The command {command} is not supported at line {expressions[j].Line}, '
                                                f'column {expressions[j].Column} in file {expressions[j].File}')
-        return data

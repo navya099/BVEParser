@@ -38,19 +38,32 @@ class Expression:
                 # HACK: Some Chinese routes seem to have used a space between Train. and the rest of the command
                 # e.g. Taipei Metro. BVE4/ 2 accept this......
                 self.Text = "Train." + self.Text[7:]
-            elif self.Text.lower().startswith("Texture. Background "):
+            elif self.Text.lower().startswith("texture. background"):
                 # Same hack as above, found in Minobu route for BVE2
                 self.Text = "Texture.Background" + self.Text[19:]
-            elif self.Text.lower().startswith(")height(0)"):
-                self.Text = "Texture.Background" + self.Text[9:]
+            elif self.Text.lower().startswith("structure. "):
+                # Another variant, this time from JR 内房Line
+                self.Text = "Structure." + self.Text[11:]
+            elif self.Text.lower().endswith(")height(0)"):
+                # Heavy Coal original RW- Fix starting station
+                self.Text = self.Text[:-9]
+            elif self.Text.lower().startswith(".sta (貨)"):
+                # 普通播州赤穂行 - brackets in station name
+                self.Text = ".Sta [貨]" + self.Text[8:]
+            elif self.Text.startswith(".freeobj (9"):
+                # East Linconshire Railway bridges
+                self.Text = ".freeobj(9" + self.Text[11:]
+            elif self.Text.lower().startswith("track.sta ("):
+                self.Text = "Track.Sta(" + self.Text[11:]
 
             if isrw and current_section.lower() == "track":
                 # Removes misplaced track position indicies from the end of a command in the Track section
                 idx = self.Text.rfind(')')
                 if idx != -1 and idx != len(self.Text):
                     s = self.Text[idx + 1:].strip()
-                    sucess, _ = NumberFormats.try_parse_double_vb6(s)
-                    self.Text = self.Text[:idx].strip()
+                    success, _ = NumberFormats.try_parse_double_vb6(s)
+                    if success:
+                        self.Text = self.Text[:idx].strip()
 
             if isrw and self.Text.endswith("))"):
                 opening_brackets = self.Text.count('(')
@@ -81,6 +94,7 @@ class Expression:
                 argument_index = 0
                 i += 1
                 while i < len(self.Text):
+                    text_lower = self.Text.lower()
                     if self.Text[i] == ',' or self.Text[i] == ';':
                         # only check parenthesis in the station name field-
                         # The comma and semi-colon are the argument separators
@@ -90,65 +104,58 @@ class Expression:
                         if raise_errors and not opening_error:
                             match argument_index:
                                 case 0:
-                                    if self.Text.startswith('sta'):
+                                    if text_lower.startswith('sta'):
                                         self.Text = self.Text[:i] + "[" + self.Text[i + 1:]
-                                    if (self.Text.lower().startswith('marker') or
-                                            self.Text.lower().startswith('announce') or
-                                            '.load' in self.Text.lower()):
-                                        '''
-                                        HACK: In filenames, temp replace with an invalid but known character
-                                        Opening parenthesis are fortunately simpler than closing, see notes below.
-                                        '''
-                                        self.Text = self.Text[:i] + "<" + self.Text[i + 1:]
-
+                                    elif text_lower.startswith(('.marker', '.announce')) or '.load' in text_lower:
+                                        # HACK: In filenames, temp replace with an invalid but known character
+                                        # Opening parenthesis are fortunately simpler than closing, see notes below.
+                                        if text_lower[i - 5:i] != '.load':
+                                            self.Text = self.Text[:i] + "<" + self.Text[i + 1:]
                                     else:
                                         logger.error(f'Invalid opening parenthesis encountered at line {str(self.Line)},'
                                               f'column {str(self.Column)} in file{self.File}')
                                         opening_error = True
 
-                                case 5:  # arrival sound
-                                    pass
-                                case 10:  # eparture sound
-                                    if self.Text.lower().startswith('sta'):
-                                        self.Text = self.Text[:i] + "<" + self.Text[i + 1:]
-                                    else:
-                                        logger.error(f'Invalid opening parenthesis encountered at line {str(self.Line)},'
-                                              f'column {str(self.Column)} in file{self.File}')
-                                        opening_error = True
+                                # arrival sound, HMMSIM arrival sound, departure sound
+                                case 5 | 7 | 10 if text_lower.startswith(('sta', 'track.sta')):
+                                    # everything but the final closing parenthesis belongs to the filenames
+                                    self.Text = (self.Text[:i]
+                                                 + self.Text[i:-1].replace('(', '<').replace(')', '>')
+                                                 + self.Text[-1:])
                                 case _:
                                     logger.error(f'Invalid opening parenthesis encountered at line {str(self.Line)},'
                                           f'column {str(self.Column)} in file{self.File}')
                                     opening_error = True
 
                     elif self.Text[i] == ')':
+                        if i == len(self.Text) - 1:
+                            found = True
+                            first_closing_bracket = i
+                            break
                         match argument_index:
                             case 0:
-                                if self.Text.startswith('sta') and i != len(self.Text):
+                                if text_lower.startswith('sta'):
                                     self.Text = self.Text[:i] + "]" + self.Text[i + 1:]
                                     continue
-                                if (
-                                        (self.Text.lower().startswith("marker") or self.Text.lower().startswith(
-                                            "announce")) and i != len(self.Text)
-                                ) or (
-                                        ".load" in self.Text.lower() and "<" in self.Text and i > 18 and i != len(
-                                    self.Text) - 1
-                                ):
-                                    # 조건에 맞을 때 수행할 코드
-
-                                    '''
-                                    HACK: In filenames, temp replace with an invalid but known character
-                                    Note that this is a PITA in object folder names when the creator has used 
-                                    the alternate .Load() format as this contains far more brackets
-                                    e.g.
-                                    .Rail(0).Load(kcrmosr(2009)\rail\c0.csv)
-                                    We must keep the first and last closing parenthesis intact here
-                                    '''
+                                if (text_lower.startswith(('.timetable', '.marker', '.announce'))
+                                        or '.load' in text_lower):
+                                    if text_lower.startswith(('.load', '.day.load', '.night.load'), i + 1):
+                                        found = True
+                                        first_closing_bracket = i
+                                        break
+                                    if '<' not in self.Text:
+                                        i += 1
+                                        continue
+                                    # HACK: In filenames, temp replace with an invalid but known character
+                                    # Note that this is a PITA in object folder names when the creator has used
+                                    # the alternate .Load() format as this contains far more brackets
+                                    # e.g.
+                                    # .Rail(0).Load(kcrmosr(2009)/rail/c0.csv)
+                                    # We must keep the first and last closing parenthesis intact here
                                     self.Text = self.Text[:i] + ">" + self.Text[i + 1:]
                                     continue
-                            case 5:  # arrival sound
-                                pass
-                            case 10:  # eparture sound
-                                if self.Text.lower().startswith('sta') and i != len(self.Text):
+                            case 5 | 10:  # arrival sound, departure sound
+                                if text_lower.startswith('sta'):
                                     self.Text = self.Text[:i] + ">" + self.Text[i + 1:]
                                     continue
                         found = True
@@ -174,8 +181,8 @@ class Expression:
                     break
             i += 1
         if first_closing_bracket != 0 and first_closing_bracket < len(self.Text) - 1:
-            if self.Text[first_closing_bracket + 1] not in (' ', '.', ';'):
-                # Do something
+            following = self.Text[first_closing_bracket + 1]
+            if not following.isspace() and following not in ('.', ';', '_'):
                 self.Text = self.Text[:first_closing_bracket + 1] + " " + self.Text[first_closing_bracket + 1:]
                 i = first_closing_bracket
 
@@ -205,7 +212,7 @@ class Expression:
                         if j == len(self.Text) - 1:
                             # only closing parenthesis found at the end of the expression
                             command = self.Text[:i].rstrip()
-                            argument_sequence = self.Text[i + 2:j - 2].strip()
+                            argument_sequence = self.Text[i + 2:j].strip()
                         else:
                             # detect border between indices and arguments
                             found = False
@@ -270,15 +277,12 @@ class Expression:
                     command = self.Text[:i].rstrip()
                     argument_sequence = self.Text[i + 1:-1].strip()
                     text_lower = self.Text.lower()
-                    if (text_lower.startswith("sta") or
-                            text_lower.startswith("marker") or
-                            text_lower.startswith("announce") or
+                    if (text_lower.startswith(("sta", "track.sta", ".marker", ".announce")) or
                             ".load" in text_lower):
                         # put back any temp removed brackets
                         argument_sequence = argument_sequence.replace('<', '(')
                         argument_sequence = argument_sequence.replace('>', ')')
-                        if argument_sequence.endswith(')'):
-                            argument_sequence.rstrip(')')
+                        argument_sequence = argument_sequence.rstrip(')')
                 else:
                     command = self.Text
                     argument_sequence = ''

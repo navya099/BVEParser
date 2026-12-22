@@ -1,11 +1,52 @@
+from .ObjectDictionary import BackgroundDictionary
 from .Structures.Block import Block
 from .Structures.Route.Rail import Rail
 from Plugins.RouteCsvRw.Structures.StructureData import StructureData
 from OpenBveApi.Routes.TrackElement import TrackElement
 from .Structures.Route.RailCycle import RailCycle
 from OpenBveApi.Math.Vectors.Vector2 import Vector2
+from OpenBveApi.Math.Vectors.Vector3 import Vector3
+from dataclasses import fields
 
 import copy
+
+
+_TRACK_FIELDS = frozenset(f.name for f in fields(TrackElement))
+_VECTOR_FIELDS = ('WorldPosition', 'WorldDirection', 'WorldUp', 'WorldSide')
+_SCALAR_TYPES = (bool, int, float, str, type(None))
+
+
+def clone_track_state(state):
+    """Fast independent copy for ordinary empty-event track states.
+
+    Preserve deepcopy semantics for extensions, custom types and aliases.
+    """
+    if type(state) is not TrackElement or state.__dict__.keys() != _TRACK_FIELDS:
+        return copy.deepcopy(state)
+    vectors = [getattr(state, name) for name in _VECTOR_FIELDS]
+    if (type(state.Events) is not list or state.Events or
+            len({id(v) for v in vectors}) != len(vectors) or
+            any(type(v) is not Vector3 or v.__dict__.keys() != {'x','y','z'} or
+                any(type(x) not in _SCALAR_TYPES for x in vars(v).values()) for v in vectors) or
+            any(type(v) not in _SCALAR_TYPES for k,v in vars(state).items()
+                if k not in _VECTOR_FIELDS and k != 'Events')):
+        return copy.deepcopy(state)
+    clone = copy.copy(state)
+    for name, vector in zip(_VECTOR_FIELDS, vectors):
+        setattr(clone, name, vector.clone())
+    clone.Events = []
+    return clone
+
+
+def clone_rail_offset(vector):
+    if type(vector) is Vector2 and len(vector.__dict__) == 2:
+        x, y = vector.x, vector.y
+        if type(x) in (float, int) and type(y) in (float, int):
+            return Vector2(x, y)
+    if (type(vector) is Vector2 and vars(vector).keys() == {'x','y'}
+            and all(type(v) in _SCALAR_TYPES for v in vars(vector).values())):
+        return vector.clone()
+    return copy.deepcopy(vector)
 
 
 class RouteData:
@@ -44,10 +85,11 @@ class RouteData:
     def create_missing_blocks(self, toindex: int, preview_only: bool):
         if toindex >= len(self.Blocks):
             for i in range(len(self.Blocks), toindex + 1):
-                self.Blocks.append(Block(preview_only))
+                self.Blocks.append(Block(preview_only, track_state=clone_track_state(self.Blocks[i - 1].CurrentTrackState)))
                 if not preview_only:
+                    self.Blocks[i].Background = -1  # 이 블록에서 배경이 바뀌지 않음
                     self.Blocks[i].Cycle = self.Blocks[i - 1].Cycle
-                    self.Blocks[i].Height = 0.0
+                    self.Blocks[i].Height = float('nan')
                 self.Blocks[i].RailCycles = self.Blocks[i - 1].RailCycles
                 self.Blocks[i].RailType = [0] * len(self.Blocks[i - 1].RailType)
                 if not preview_only:
@@ -68,25 +110,36 @@ class RouteData:
                         else:
                             self.Blocks[i].RailType[j] = self.Blocks[i - 1].RailType[j]
 
-                for j in range(len(self.Blocks[i - 1].Rails)):
-                    key = list(self.Blocks[i - 1].Rails.keys())[j]
+                for key, previous_rail in self.Blocks[i - 1].Rails.items():
 
-                    rail = Rail(self.Blocks[i - 1].Rails[key].Accuracy,
-                                self.Blocks[i - 1].Rails[key].AdhesionMultiplier,
-                                RailStarted=self.Blocks[i - 1].Rails[key].RailStarted,
-                                RailStart=copy.deepcopy(self.Blocks[i - 1].Rails[key].RailStart),
+                    rail = Rail(previous_rail.Accuracy,
+                                previous_rail.AdhesionMultiplier,
+                                RailStarted=previous_rail.RailStarted,
+                                RailStart=clone_rail_offset(previous_rail.RailStart),
                                 RailStartRefreshed=False,
                                 RailEnded=False,
-                                RailEnd=copy.deepcopy(self.Blocks[i - 1].Rails[key].RailStart),
-                                IsDriveable=self.Blocks[i - 1].Rails[key].IsDriveable
+                                RailEnd=clone_rail_offset(previous_rail.RailStart),
+                                IsDriveable=previous_rail.IsDriveable
                                 )
                     self.Blocks[i].Rails[key] = rail
                 if not preview_only:
-                    self.Blocks[i].RailPole = self.Blocks[i - 1].RailPole.copy()
+                    self.Blocks[i].RailWall = {}
+                    for key, wall in self.Blocks[i - 1].RailWall.items():
+                        if wall is None or not wall.exists:
+                            continue
+                        self.Blocks[i].RailWall[key] = wall.clone()
+
+                    self.Blocks[i].RailDike = {}
+                    for key, dike in self.Blocks[i - 1].RailDike.items():
+                        if dike is None or not dike.exists:
+                            continue
+                        self.Blocks[i].RailDike[key] = dike.clone()
+
+                    self.Blocks[i].RailPole = {
+                        key: copy.copy(pole) for key, pole in self.Blocks[i - 1].RailPole.items()}
 
                 self.Blocks[i].Pitch = self.Blocks[i - 1].Pitch
 
-                self.Blocks[i].CurrentTrackState = copy.deepcopy(self.Blocks[i - 1].CurrentTrackState)
                 self.Blocks[i].Turn = 0.0
 
 

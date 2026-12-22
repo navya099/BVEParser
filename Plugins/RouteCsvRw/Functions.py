@@ -66,41 +66,27 @@ class Parser4:
 
     @staticmethod
     def try_parse_time(expression: str):
-        expression = expression.strip()
-        if not expression:
-            return False, 0.0
-
-        if '.' in expression:
-            parts = expression.split('.')
-        elif ':' in expression:
-            parts = expression.split(':')
-        else:
-            parts = [expression]
-
+        """BVE 시각 HH.MMSS (또는 HH:MMSS, HH.MM.SS) 를 초로 변환. 예: 10.3015 = 10시 30분 15초"""
+        expression = NumberFormats.trim_inside(expression)
+        i = expression.find('.')
+        if i == -1:
+            i = expression.find(':')
+        hours, rest = (expression, '') if i == -1 else (expression[:i], expression[i + 1:])
         try:
-            if len(parts) == 1:
-                h = int(parts[0])
-                return True, h * 3600.0
-
-            elif len(parts) == 2:
-                h = int(parts[0])
-                m = int(parts[1])
-                return True, h * 3600.0 + m * 60.0
-
-            elif len(parts) >= 3:
-                h = int(parts[0])
-                m = int(parts[1])
-                # 세 번째는 초(second)로 해석
-                s_str = ''.join(parts[2:])  # 소수점 안쪽 이어붙이기
-                if s_str.startswith('.'):
-                    s_str = s_str[1:]
-                s = int(s_str)
-                return True, h * 3600.0 + m * 60.0 + s
-
+            h = int(hours)
         except ValueError:
-            pass
-
-        return False, 0.0
+            return False, 0.0
+        if i == -1:
+            return True, h * 3600.0
+        # HH.MM.SS, HH:MM:SS 형식 허용
+        if len(rest) > 2 and rest[2] in '.:':
+            rest = rest[:2] + rest[3:]
+        if len(rest) > 4:
+            logger.warning('A maximum of 4 digits of precision are supported in TIME values')
+        minutes, seconds = rest[:2], rest[2:4]
+        if not minutes.isdecimal() or (seconds and not seconds.isdecimal()):
+            return False, 0.0
+        return True, h * 3600.0 + int(minutes) * 60.0 + int(seconds or 0)
 
     @staticmethod
     def normalize(x: float, y: float):

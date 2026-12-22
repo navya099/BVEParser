@@ -127,6 +127,16 @@ class Rerouter:
                     marks = [int(a), *map(int, cuts), int(b)]
                     pieces += [(slot, s, e, column) for s, e in zip(marks, marks[1:])]
         pieces.sort()
+        # 경로 구간이 바뀌는 곳에서만 나뉜 같은 레일은 다시 잇는다
+        joined = []
+        for piece in pieces:
+            slot, start, end, column = piece
+            if joined and joined[-1][0] == slot and joined[-1][2:] == (start, column) and \
+                    np.abs(self.network.arrive[start, column] - self.network.leave[start, column]).max() < 1e-6:
+                joined[-1] = (slot, joined[-1][1], end, column)
+            else:
+                joined.append(piece)
+        pieces = joined
         self.lines = {}  # (번호, 새 블록) -> (열, 시작, 끝)
         self.world = {}  # (번호, 새 블록) -> 블록 양 끝의 월드 좌표
         previous, free = None, 0
@@ -145,20 +155,7 @@ class Rerouter:
     def _place(self, slot, column, start, end, a, b):
         nodes = np.arange(a, b + 1)
         q, across = self.track.position[nodes], self.track.chord[np.maximum(nodes - 1, 0)]
-        cos, sin = np.cos(across), np.sin(across)
-        # 새 0번 레일에 직각인 평면과 만나는 t 를 찾는다
-        t = self.track.t[nodes].copy()
-        def ahead(value):
-            x, _, z = self.geometry.rail(column, value, start, end)
-            return (x - q[:, 0]) * cos + (z - q[:, 2]) * sin
-        for _ in range(12):
-            here = ahead(t)
-            if np.abs(here).max() < 1e-5:
-                break
-            # 멀리 떨어져 비스듬히 지나는 레일은 t 1 에 수백 m 를 움직이므로 기울기를 직접 잰다
-            rate = (ahead(t + 1e-4) - here) / 1e-4
-            rate = np.where(np.abs(rate) < 1.0, np.copysign(1.0, rate), rate)
-            t -= np.clip(here / rate, -0.5, 0.5)
+        t = self._crossing(column, nodes, start, end)
         # 양 끝은 반올림된 노드에 놓이므로 끝점의 간격을 유지해야 이어지는 레일과 만난다
         held = t.copy()
         held[0], held[-1] = start, end
@@ -166,6 +163,10 @@ class Rerouter:
         right_x, right_z = side(across)
         dx = (x - q[:, 0]) * right_x + (z - q[:, 2]) * right_z
         dy = y - q[:, 1]
+        for i, node in ((0, start), (-1, end)):
+            anchor = self._anchor(column, node, i == 0, int(nodes[i]))
+            if anchor is not None:
+                dx[i], dy[i] = anchor
         # 0.5mm 안에서 같으면 원래 숫자를 써서 명령이 불필요하게 늘지 않게 한다
         original = self._offset(column, held, start, end)
         dx, dy = (np.round(np.where(np.abs(v - o) < 5e-4, o, v), 4) for v, o in zip((dx, dy), original.T))
@@ -184,6 +185,60 @@ class Rerouter:
             following.RailStart = following.RailEnd.clone()
             self.lines[slot, n] = (column, start, end)
             self.world[slot, n] = (points[i], points[i + 1])
+
+    def _crossing(self, column, nodes, start, end):
+        """새 노드에서 새 0번 레일에 직각인 평면과 레일이 만나는 t"""
+        q, across = self.track.position[nodes], self.track.chord[np.maximum(nodes - 1, 0)]
+        cos, sin = np.cos(across), np.sin(across)
+
+        def ahead(value):
+            x, _, z = self.geometry.rail(column, value, start, end)
+            return (x - q[:, 0]) * cos + (z - q[:, 2]) * sin
+
+        t = self.track.t[nodes].copy()
+        for _ in range(12):
+            here = ahead(t)
+            if np.abs(here).max() < 1e-5:
+                break
+            # 멀리 떨어져 비스듬히 지나는 레일은 t 1 에 수백 m 를 움직이므로 기울기를 직접 잰다
+            rate = (ahead(t + 1e-4) - here) / 1e-4
+            rate = np.where(np.abs(rate) < 1.0, np.copysign(1.0, rate), rate)
+            t -= np.clip(here / rate, -0.5, 0.5)
+        return t
+
+    def _anchor(self, column, node, starting, n):
+        """레일 끝이 붙어 있는 선로의 새 노드 n 에서의 간격 (분기기). 붙은 선로가 없으면 None
+
+        레일 끝은 블록 경계로 밀리므로, 그 선로가 0번에서 벌어지는 중이면 원래 간격으로는 만나지 못한다.
+        """
+        network = self.network
+        if not 0 < node < len(network.active) - 1:
+            return None
+        point = (network.leave if starting else network.arrive)[node, column]
+        for segment in self.path:
+            if segment.start <= node <= segment.end:
+                at = network.index[segment.rail]
+                position = (network.leave if node < segment.end else network.arrive)[node, at]
+                if at != column and np.hypot(*(point - position)) <= network.MAX_GAP:
+                    return point - position
+        through = network.active[node - 1] & network.active[node]
+        through &= np.nan_to_num(np.abs(network.arrive[node] - network.leave[node]).max(axis=1), nan=1.0) < 1e-6
+        through[column] = False
+        gaps = np.where(through, np.hypot(*(network.leave[node] - point).T), np.inf)
+        other = int(np.argmin(gaps))
+        if gaps[other] > network.MAX_GAP:
+            return None
+        nodes = np.array([n])
+        low, high = node, node
+        while low > 0 and node - low < 3 and network.active[low - 1, other]:
+            low -= 1
+        while high < len(network.active) - 1 and high - node < 3 and network.active[high, other]:
+            high += 1
+        t = self._crossing(other, nodes, low, high)
+        x, y, z = (float(v[0]) for v in self.geometry.rail(other, t, low, high))
+        q = self.track.position[n]
+        right_x, right_z = side(self.track.chord[max(n - 1, 0)])
+        return np.array([(x - q[0]) * right_x + (z - q[2]) * right_z, y - q[1]]) + point - network.leave[node, other]
 
     def _rail_with_offset(self, column, t, held, start, end):
         """위치는 t, 0번 레일과의 간격은 held 의 값으로 계산한 레일 좌표"""

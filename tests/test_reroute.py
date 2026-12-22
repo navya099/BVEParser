@@ -156,6 +156,24 @@ class Reroute(ReverseRoundTrip):
         self.assertFalse(ok)
         self.assertIn('9번 레일', error)
 
+    def test_branches_stay_joined_to_diverging_track(self):
+        """0번에서 벌어지는 중인 선로에 붙은 분기선은 블록이 밀려도 그 선로와 만난다"""
+        lines = ['0,.Rail 1;40;0;0', '100,.Curve 300', '275,.Curve 0']
+        lines += [f'{500 + 25 * i},.Rail 1;{40 + 4 * i};0;0' for i in range(9)]
+        lines += ['600,.Rail 4;56;0;0', '625,.Rail 4;64;0;0', '650,.RailEnd 4;72;0',
+                  '525,.Rail 5;50;0;0', '550,.Rail 5;52;0;0', '575,.RailEnd 5;52;0', '900,.Pitch 0']
+        lines.sort(key=lambda line: float(line.split(',')[0]))
+        forward = self.load('f', HEADER + '\n'.join(lines) + '\n')
+        for path in ('0:1', None):
+            blocks = self.reroute(forward, path).current_route.route_data.Blocks
+            track = (lambda rails, side: 0.0) if path else (lambda rails, side: getattr(rails[1], side).x)
+            # 역방향에서 4번은 끝나는 곳, 5번은 시작하는 곳이 1번 레일 위에 있다
+            end = next(b.Rails for a, b in zip(blocks, blocks[1:])
+                       if 4 in a.Rails and a.Rails[4].RailStarted and not b.Rails[4].RailStarted)
+            start = next(b.Rails for b in blocks if 5 in b.Rails and b.Rails[5].RailStarted)
+            self.assertAlmostEqual(end[4].RailEnd.x, track(end, 'RailEnd'), delta=0.01)
+            self.assertAlmostEqual(start[5].RailStart.x, track(start, 'RailStart'), delta=0.01)
+
     def test_side_rails_reach_reversed_start(self):
         """새 0번 레일의 길이가 달라져도 옆 레일이 첫 블록부터 깔린다"""
         text = parallel(CURVED).replace('1500,.Pitch 0', '1500,.Pitch 0,.Rail 1;4;0;1')

@@ -3,8 +3,8 @@
 월드 좌표는 그대로 두고, 지정한 경로(PathSegment 목록)가 새 0번 레일이 되도록 모든
 데이터를 다시 표현한다. 경로가 k번 레일을 쓰는 동안 원래 0번 레일은 비게 된 k번 자리로 간다.
 
-결과는 RouteReverser 의 입력이다. BVE 는 레일 간격을 '노드를 떠나는 블록'의 직각 방향으로
-재므로, 뒤집은 뒤의 직각 방향인 직전 블록 기준으로 간격을 계산해 둔다.
+결과는 RouteReverser 나 ForwardRouteWriter 의 입력이다. BVE 는 레일 간격을 '노드를 떠나는 블록'의
+직각 방향으로 잰다. 역방향으로 쓸 때는 뒤집은 뒤의 직각 방향인 직전 블록 기준으로 간격을 계산해 둔다.
 """
 import copy
 import math
@@ -28,7 +28,9 @@ from loggermodule import logger
 class Rerouter:
     _PARALLEL = 0.02  # 0번 레일과 이보다 덜 벌어지는 레일은 0번 레일의 캔트를 이어받는다
 
-    def __init__(self, data, route, network, path):
+    def __init__(self, data, route, network, path, forward=False):
+        """forward: 정방향 그대로 쓸 데이터. 아니면 뒤집어 쓸 데이터"""
+        self.forward = forward
         self.data, self.route, self.network, self.path = data, route, network, path
         self.interval = network.interval
         self.old = data.Blocks[network.first:network.first + len(network.active)]
@@ -50,6 +52,10 @@ class Rerouter:
         # 새 블록의 속성(레일 종류, 벽 등)을 가져올 정방향 블록
         middle = np.interp(np.arange(self.count + 1) + 0.5, np.arange(self.count + 1), self.track.t)
         self.source = [min(max(int(t), path[s].start), path[s].end - 1) for t, s in zip(middle, self.segment)]
+
+    def _across(self, nodes):
+        """노드에서 레일 간격을 재는 직각 방향의 기준 방위각"""
+        return self.track.chord[np.minimum(nodes, self.count - 1) if self.forward else np.maximum(nodes - 1, 0)]
 
     # ---- 번호 대응 ----
     def _position(self, t: float) -> float:
@@ -160,7 +166,7 @@ class Rerouter:
 
     def _place(self, slot, column, start, end, a, b):
         nodes = np.arange(a, b + 1)
-        q, across = self.track.position[nodes], self.track.chord[np.maximum(nodes - 1, 0)]
+        q, across = self.track.position[nodes], self._across(nodes)
         t = self._crossing(column, nodes, start, end)
         # 양 끝은 반올림된 노드에 놓이므로 끝점의 간격을 유지해야 이어지는 레일과 만난다
         held = t.copy()
@@ -194,7 +200,7 @@ class Rerouter:
 
     def _crossing(self, column, nodes, start, end):
         """새 노드에서 새 0번 레일에 직각인 평면과 레일이 만나는 t"""
-        q, across = self.track.position[nodes], self.track.chord[np.maximum(nodes - 1, 0)]
+        q, across = self.track.position[nodes], self._across(nodes)
         cos, sin = np.cos(across), np.sin(across)
 
         def ahead(value):
@@ -243,7 +249,7 @@ class Rerouter:
         t = self._crossing(other, nodes, low, high)
         x, y, z = (float(v[0]) for v in self.geometry.rail(other, t, low, high))
         q = self.track.position[n]
-        right_x, right_z = side(self.track.chord[max(n - 1, 0)])
+        right_x, right_z = side(float(self._across(n)))
         return np.array([(x - q[0]) * right_x + (z - q[2]) * right_z, y - q[1]]) + point - network.leave[node, other]
 
     def _rail_with_offset(self, column, t, held, start, end):
@@ -464,7 +470,7 @@ class Rerouter:
                                  f'{max(self.misplaced):.1f}m 어긋나게 놓였습니다.')
 
     def _put_free_object(self, key, obj, world, angle, slope, t):
-        """뒤집은 뒤 같은 월드 좌표와 자세가 되도록 새 측점, 간격, 회전을 정한다."""
+        """옮긴 뒤 같은 월드 좌표와 자세가 되도록 새 측점, 간격, 회전을 정한다."""
         L = self.interval
         n = min(max(int(self._position(t) / L), 0), self.count - 1)
         best = self._locate(key, world, n)
@@ -475,7 +481,9 @@ class Rerouter:
         loss, slot, n, across, up, along, heading, new_slope = best
         if loss > 0.3:
             self.misplaced.append(loss)
-        position = (n + 1) * L + min(max(along, 0.001 * L + 0.001 - L), 0.0)
+        edge = 0.001 * L + 0.001
+        position = (n * L + min(max(along, 0.0), L - edge) if self.forward
+                    else (n + 1) * L + min(max(along, edge - L), 0.0))
         moved = FreeObj(round(position, 3), obj.Type, Vector2(round(across, 4), round(up, 4)),
                         *self._turned(obj, angle, slope, heading, new_slope))
         if key == -1:
@@ -512,9 +520,13 @@ class Rerouter:
                 math.atan2(-m[1, 0], m[1, 1]))
 
     def _locate(self, key, world, n, slot=None):
-        """물체가 들어갈 (오차, 레일 번호, 블록, 좌우, 상하, 블록 끝에서의 거리, 방위각, 기울기)"""
+        """물체가 들어갈 (오차, 레일 번호, 블록, 좌우, 상하, 기준 노드에서의 거리, 방위각, 기울기)"""
         L, wanted = self.interval, slot
         edge = 0.001 * L + 0.001
+        # 정방향의 기준은 블록 시작이라 0 <= along < L, 역방향은 블록 끝이라 -L < along <= 0.
+        # BVE 는 노드 바로 앞 0.001 블록을 다음 블록으로 치므로 그만큼 안쪽까지만 쓴다.
+        low, high = (0.0, L - edge) if self.forward else (edge - L, 0.0)
+        first, last = (0, self.count) if self.forward else (-1, self.count - 1)
         visited, best = set(), None
         while True:
             slot, base, heading, slope = self._frame(key, n, wanted)
@@ -523,34 +535,35 @@ class Rerouter:
             ahead = dx * cos + dz * sin
             across = dx * sin - dz * cos
             if key == -1:
-                along, up = ahead, dy + self.blocks[n + 1].Height
+                along, up = ahead, dy + self.blocks[n if self.forward else n + 1].Height
             else:
                 norm = math.sqrt(1.0 + slope * slope)
                 along, up = (ahead + dy * slope) / norm, (dy - ahead * slope) / norm
             visited.add(n)
-            # base 는 블록 끝이므로 블록 안의 물체는 -L < along <= 0. 다만 BVE 는 노드 바로 앞
-            # 0.001 블록을 다음 블록으로 치므로 뒤집은 뒤의 경계도 그만큼 앞에 있다.
-            step = 1 if along > 0.0 else -1 if along <= edge - L else 0
-            found = max(along, edge - L - along, 0.0), slot, n, across, up, along, heading, slope
+            step = 1 if along > high else -1 if along < low else 0
+            found = max(along - high, low - along, 0.0), slot, n, across, up, along, heading, slope
             if best is None or found[0] < best[0]:
                 best = found
-            if not step or n + step in visited or not -1 <= n + step < self.count:
+            if not step or n + step in visited or not first <= n + step <= last:
                 return best
             n += step
 
     def _frame(self, key, n, slot=None):
-        """(새 레일 번호, 블록 끝 좌표, 방위각, 기울기). 그 레일이 없는 곳이면 0번 레일 기준"""
+        """(새 레일 번호, 기준 노드의 좌표, 방위각, 기울기). 그 레일이 없는 곳이면 0번 레일 기준"""
         if n < 0:  # 정방향 시점: 뒤집으면 종점 너머 직선 블록
             return min(key, 0), self.track.position[0], self.track.heading[0], 0.0
+        if n == self.count:  # 정방향 종점 너머 직선 블록
+            return min(key, 0), self.track.position[n], self.track.heading[n], 0.0
+        node = n if self.forward else n + 1
         if key == -1:
-            return -1, self.track.position[n + 1], self.track.chord[n], 0.0
+            return -1, self.track.position[node], self.track.chord[n], 0.0
         if slot is None:
             slot = self._slot(key, self.segment[n])
         if slot and (slot, n) in self.world:
             a, b = self.world[slot, n]
             run = math.hypot(b[0] - a[0], b[2] - a[2])
-            return slot, b, math.atan2(b[2] - a[2], b[0] - a[0]), (b[1] - a[1]) / run
-        return 0, self.track.position[n + 1], self.track.chord[n], self.track.pitch[n]
+            return slot, a if self.forward else b, math.atan2(b[2] - a[2], b[0] - a[0]), (b[1] - a[1]) / run
+        return 0, self.track.position[node], self.track.chord[n], self.track.pitch[n]
 
     # ---- 정거장 ----
     def _block_at(self, position):

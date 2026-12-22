@@ -23,13 +23,18 @@ def main(argv=None):
     parser.add_argument("--reverse", action="store_true", help="역방향 루트 route_reversed.csv 추가 출력")
     parser.add_argument("--reverse-path", metavar="경로",
                         help="역방향 열차가 달릴 선로. 정방향 '측점:레일,...', 경로 파일, 또는 route(루트의 .Switch 사용)")
+    parser.add_argument("--path", metavar="경로", dest="forward_path",
+                        help="정방향 열차가 달릴 선로 (형식은 --reverse-path 와 같음). route_rerouted.csv 추가 출력")
     parser.add_argument("--preview", action="store_true", help="구조물 없이 선형만 읽기")
     parser.add_argument("--encoding", help="루트 인코딩 직접 지정 (예: cp949, cp932, utf-8)")
     args = parser.parse_args(argv)
-    if args.load_only and (args.output is not None or args.dxf_detail or args.reverse or args.reverse_path):
+    if args.load_only and (args.output is not None or args.dxf_detail or args.reverse or args.reverse_path
+                           or args.forward_path):
         parser.error("--load-only와 출력 옵션은 함께 사용할 수 없습니다.")
     if (args.reverse or args.reverse_path) and args.preview:
         parser.error("--reverse와 --preview는 함께 사용할 수 없습니다.")
+    if args.forward_path and args.preview:
+        parser.error("--path와 --preview는 함께 사용할 수 없습니다.")
     loader = None
     try:
         path = clean_path(args.route if args.route is not None else input("루트 파일 경로를 입력하세요: "))
@@ -38,7 +43,7 @@ def main(argv=None):
             return 2
         options = {key: value for key, value in (
             ("encoding", args.encoding), ("reverse", args.reverse),
-            ("reverse_path", args.reverse_path),
+            ("reverse_path", args.reverse_path), ("forward_path", args.forward_path),
             ("preview_only", args.preview)) if value}
         loader = RouteLoader(path, **options)
         success, error = loader.load(progress_callback=console_progress)
@@ -64,8 +69,9 @@ def main(argv=None):
         if not success:
             print(f"데이터 추출 실패: {error}")
             return 1
-        for warning in getattr(loader, "reverse_warnings", []):
-            print(f"경고: {warning}")
+        for name, attribute in (("정방향", "forward_warnings"), ("역방향", "reverse_warnings")):
+            for warning in getattr(loader, attribute, []):
+                print(f"경고({name}): {warning}")
         print(f"루트 로딩 및 추출 성공!\n저장 경로: {output_dir}")
         return 0
     except (KeyboardInterrupt, EOFError):

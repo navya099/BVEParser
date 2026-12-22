@@ -11,12 +11,17 @@ class ObjectReverse:
 
     @staticmethod
     def reverse(ctx: ReverseContext):
+        ObjectReverse._reverse_ground(ctx)
+        ObjectReverse._reverse_background(ctx)
+        ObjectReverse.reverse_track_objects(ctx)
+
+    @staticmethod
+    def reverse_track_objects(ctx: ReverseContext):
+        """레일을 기준으로 놓이는 것. 정방향 루트를 다시 적을 때도 쓴다."""
         ObjectReverse._reverse_walls(ctx, 'RailWall', '.Wall')
         ObjectReverse._reverse_walls(ctx, 'RailDike', '.Dike')
         ObjectReverse._reverse_forms(ctx)
         ObjectReverse._reverse_cracks(ctx)
-        ObjectReverse._reverse_ground(ctx)
-        ObjectReverse._reverse_background(ctx)
         ObjectReverse._reverse_free_objects(ctx)
 
     @staticmethod
@@ -43,14 +48,15 @@ class ObjectReverse:
             block = ctx.segment_block(k)
             if block is None:
                 return {}
-            return {key: f'{_SIDES[-int(wall.direction)]};{wall.object_type}'
+            return {key: f'{_SIDES[ctx.sign * int(wall.direction)]};{wall.object_type}'
                     for key, wall in getattr(block, attribute).items() if wall.exists and ObjectReverse._laid(ctx, k, key)}
 
         ObjectReverse._emit_changes(ctx, [state(k) for k in range(ctx.node_count)], command, command + 'End')
 
     @staticmethod
     def _reverse_forms(ctx: ReverseContext):
-        sides = {Form.SecondaryRailL: 'R', Form.SecondaryRailR: 'L'}
+        left, right = ('L', 'R') if ctx.sign > 0 else ('R', 'L')
+        sides = {Form.SecondaryRailL: left, Form.SecondaryRailR: right}
         for k in range(ctx.node_count - 1):
             for form in ctx.segment_block(k).Forms:
                 # 상대 레일이 없으면 아무것도 그려지지 않는다. 기준 레일만 없으면 상대 쪽 승강장은 그려진다.
@@ -99,7 +105,7 @@ class ObjectReverse:
             for key, objects in groups.items():
                 for obj in objects or []:
                     # 진행 방향이 180도 도는 만큼 Yaw 만 돌리면 월드 자세가 유지된다.
-                    yaw = (math.degrees(obj.Yaw) + 180.0) % 360.0
+                    yaw = (math.degrees(obj.Yaw) + (180.0 if ctx.sign < 0 else 0.0)) % 360.0
                     ctx.add(ctx.mirror(obj.TrackPosition),
-                            f'.FreeObj {key};{obj.Type};{number(-obj.Position.x)};{number(obj.Position.y)};'
+                            f'.FreeObj {key};{obj.Type};{number(ctx.sign * obj.Position.x)};{number(obj.Position.y)};'
                             f'{number(yaw)};{number(math.degrees(obj.Pitch))};{number(math.degrees(obj.Roll))}')

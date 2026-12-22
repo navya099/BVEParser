@@ -20,9 +20,9 @@ class AlignmentReverse:
                 if state.CurveRadius != 0.0:
                     cant *= math.copysign(1.0, state.CurveRadius)
                 else:
-                    cant = -cant
-                curve = (number(-state.CurveRadius), number(cant))
-                pitch = number(-block.Pitch * 1000.0)
+                    cant *= ctx.sign
+                curve = (number(ctx.sign * state.CurveRadius), number(cant))
+                pitch = number(ctx.sign * block.Pitch * 1000.0)
             if curve != previous_curve:
                 ctx.add(ctx.position(k), f'.Curve {curve[0]};{curve[1]}')
                 previous_curve = curve
@@ -31,7 +31,7 @@ class AlignmentReverse:
                 previous_pitch = pitch
             turn = ctx.node_block(k).Turn
             if turn != 0.0:
-                ctx.add(ctx.position(k), f'.Turn {number(-turn)}')
+                ctx.add(ctx.position(k), f'.Turn {number(ctx.sign * turn)}')
         AlignmentReverse._reverse_height(ctx)
 
     @staticmethod

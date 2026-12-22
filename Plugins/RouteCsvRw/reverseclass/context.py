@@ -48,5 +48,7 @@ class ReverseContext:
         """역방향 구간 k 가 지나는 정방향 블록. 종점 이후는 None"""
         return self.data.Blocks[self.last - 1 - k] if 0 <= k < self.node_count - 1 else None
 
-    def add(self, track_position: float, command: str):
-        self.commands.setdefault(round(track_position, 6) + 0.0, []).append(command)
+    def add(self, track_position: float, command: str, first: bool = False):
+        """first: 같은 측점의 다른 명령보다 먼저 적는다. 레일이 끝나기 전에 부속물부터 끝낼 때 쓴다."""
+        commands = self.commands.setdefault(round(track_position, 6) + 0.0, [])
+        commands.insert(0 if first else len(commands), command)

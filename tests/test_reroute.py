@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_reverse import HEADER, ReverseRoundTrip
+from OpenBveApi.Math.Vectors.Vector3 import Vector3
 from Plugins.RouteCsvRw.network.path_input import resolve_path
 from Plugins.RouteCsvRw.network.rail_network import PathError, RailNetwork
 
@@ -45,8 +46,17 @@ class Reroute(ReverseRoundTrip):
         route, data, result = loader.current_route, loader.current_route.route_data, []
         for i, block in enumerate(data.Blocks):
             for key, objects in block.RailFreeObj.items():
+                if key and not block.Rails[key].RailStarted:
+                    continue
                 e = route.Tracks[key].Elements[i]
                 p, d, s, u = e.WorldPosition, e.WorldDirection, e.WorldSide, e.WorldUp
+                if key == 0:  # OpenBVE 의 0번 레일 물체는 블록의 현 방향을 따른다
+                    q = route.Tracks[0].Elements[i + 1].WorldPosition
+                    v = [q.x - p.x, q.y - p.y, q.z - p.z]
+                    d = Vector3(*(c / math.hypot(*v) for c in v))
+                    flat = math.hypot(d.x, d.z)
+                    s = Vector3(d.z / flat, 0.0, -d.x / flat)
+                    u = Vector3.cross(d, s)
                 for o in objects:
                     a, b, c = o.Position.x, o.Position.y, o.TrackPosition - i * data.BlockInterval
                     yaw = math.atan2(d.x, d.z) + o.Yaw
@@ -145,6 +155,24 @@ class Reroute(ReverseRoundTrip):
         ok, error = forward.export(self.base / 'bad')
         self.assertFalse(ok)
         self.assertIn('9번 레일', error)
+
+    def test_side_rails_reach_reversed_start(self):
+        """새 0번 레일의 길이가 달라져도 옆 레일이 첫 블록부터 깔린다"""
+        text = parallel(CURVED).replace('1500,.Pitch 0', '1500,.Pitch 0,.Rail 1;4;0;1')
+        backward = self.reroute(self.load('f', text), '0:1')
+        block = backward.current_route.route_data.Blocks[0]
+        self.assertTrue(block.Rails[1].RailStarted)
+
+    def test_objects_on_ended_rails_are_not_shown(self):
+        text = HEADER + ('0,.Rail 1;4;0;0,.Dike 1;R;0,.Pole 1;0;0;25;0\n100,.RailEnd 1;4;0\n'
+                         '150,.FreeObj 1;0;2\n200,.FreeObj 0;0;2\n300,.Pitch 0\n')
+        backward = self.reroute(self.load('f', text), None)
+        blocks = backward.current_route.route_data.Blocks
+        self.assertEqual(sum(len(o) for b in blocks for o in b.RailFreeObj.values()), 1)
+        for block in blocks[:12]:
+            started = 1 in block.Rails and block.Rails[1].RailStarted
+            self.assertEqual(1 in block.RailDike and block.RailDike[1].exists, started)
+            self.assertEqual(1 in block.RailPole and block.RailPole[1].Exists, started)
 
     def test_reused_rail_number(self):
         """하선이 끝나고 같은 자리에서 다른 번호로 이어져도 따라간다"""

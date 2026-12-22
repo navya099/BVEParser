@@ -134,6 +134,8 @@ class Rerouter:
             if slot != previous:
                 previous, free = slot, 0
             a, b = max(self._node(start), free), self._node(end)
+            if end == self.path[-1].end:
+                b = self.count  # 노선 끝까지 가는 레일은 새 0번 레일의 끝까지 잇는다
             b = min(max(b, a + 1), self.count)  # 반올림으로 사라지는 한 블록짜리 레일 방지
             if a >= b:
                 continue
@@ -201,6 +203,10 @@ class Rerouter:
         a, b = self.network.leave[i, column], self.network.arrive[i + 1, column]
         return a + (b - a) * np.clip(t - i, 0.0, 1.0)[:, None]
 
+    def _laid(self, key: int, segment: int, n: int) -> bool:
+        slot = self._slot(key, segment)
+        return slot == 0 or (slot, n) in self.lines or (slot, n - 1) in self.lines
+
     def _attributes(self):
         """레일 번호에 딸린 블록 속성. 새 번호로 바꿔 옮긴다."""
         backgrounds, active = [], 0
@@ -221,7 +227,8 @@ class Rerouter:
                     block.Rails[slot].CurveCant = old.Rails[key].CurveCant
             for name in ('RailWall', 'RailDike', 'RailPole'):
                 setattr(block, name, {self._slot(key, segment): copy.copy(value)
-                                      for key, value in getattr(old, name).items()})
+                                      for key, value in getattr(old, name).items()
+                                      if self._laid(key, segment, n)})
             for crack in old.Cracks:
                 block.Cracks.append(Crack(self._slot(crack.primary_rail, segment),
                                           self._slot(crack.secondary_rail, segment), crack.crack_type))
@@ -247,12 +254,18 @@ class Rerouter:
             for key, objects in old.RailFreeObj.items():
                 if not objects:
                     continue
-                if key not in old.Rails:
-                    skipped += len(objects)  # 레일이 정의되기 전이라 정방향에서도 보이지 않는다
+                if key not in old.Rails or (key and not old.Rails[key].RailStarted):
+                    skipped += len(objects)  # OpenBVE 는 레일이 없는 블록의 물체를 그리지 않는다
                     continue
                 e = elements[key].Elements[i]
-                angle = math.atan2(e.WorldDirection.z, e.WorldDirection.x)
                 p, d, s, u = e.WorldPosition, e.WorldDirection, e.WorldSide, e.WorldUp
+                if key == 0:
+                    # 0번 레일의 물체는 접선이 아니라 블록의 현 방향을 기준으로 놓인다
+                    angle = float(self.geometry.normal[i])
+                    d = Vector3.get_vector3(Vector2(math.cos(angle), math.sin(angle)), old.Pitch)
+                    s = Vector3(math.sin(angle), 0.0, -math.cos(angle))
+                    u = Vector3.cross(d, s)
+                angle = math.atan2(d.z, d.x)
                 for obj in objects:
                     a, b, c = obj.Position.x, obj.Position.y, obj.TrackPosition - station
                     world = (p.x + s.x * a + u.x * b + d.x * c, p.y + s.y * a + u.y * b + d.y * c,
@@ -260,7 +273,7 @@ class Rerouter:
                     self._put_free_object(key, obj, world, angle, i + c / self.interval)
 
         if skipped:
-            logger.warning(f'아직 없는 레일에 놓여 정방향에서도 표시되지 않는 .FreeObj {skipped}개를 뺐습니다.')
+            logger.warning(f'레일이 없는 구간에 놓여 정방향에서도 표시되지 않는 .FreeObj {skipped}개를 뺐습니다.')
         if self.misplaced:
             self.warnings.append(f'.FreeObj {len(self.misplaced)}개는 곡선에서 레일과 너무 멀어 최대 '
                                  f'{max(self.misplaced):.1f}m 어긋나게 놓였습니다.')
@@ -324,7 +337,7 @@ class Rerouter:
             a, b = self.world[slot, n]
             run = math.hypot(b[0] - a[0], b[2] - a[2])
             return slot, b, math.atan2(b[2] - a[2], b[0] - a[0]), (b[1] - a[1]) / run
-        return 0, self.track.position[n + 1], self.track.heading[n] - self.track.turn[n], self.track.pitch[n]
+        return 0, self.track.position[n + 1], self.track.chord[n], self.track.pitch[n]
 
     # ---- 정거장 ----
     def _block_at(self, position):

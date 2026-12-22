@@ -26,7 +26,7 @@ class ObjectReverse:
         previous = {}
         for k, state in enumerate(states):
             for key in sorted(previous.keys() - state.keys()):
-                ctx.add(ctx.position(k), f'{end_command} {key}')
+                ctx.add(ctx.position(k), f'{end_command} {key}', first=True)
             for key, arguments in sorted(state.items()):
                 if previous.get(key) != arguments:
                     ctx.add(ctx.position(k), f'{command} {key};{arguments}')
@@ -38,7 +38,7 @@ class ObjectReverse:
         def state(k):
             result = {}
             for key, pole in ctx.node_block(k).RailPole.items():
-                if not pole.Exists or pole.Interval <= 0.0:
+                if not pole.Exists or pole.Interval <= 0.0 or not ObjectReverse._laid(ctx, k, key):
                     continue
                 interval = pole.Interval
                 if abs(ObjectReverse._phase(ctx.length, interval)) > 0.01:
@@ -57,6 +57,12 @@ class ObjectReverse:
         ObjectReverse._emit_changes(ctx, [state(k) for k in range(ctx.node_count)], '.Pole', '.PoleEnd')
 
     @staticmethod
+    def _laid(ctx, k: int, key: int) -> bool:
+        """역방향 블록 k 에 레일이 놓여 있는가. 레일이 없으면 OpenBVE 가 부속물을 그리지 않는다."""
+        block = ctx.segment_block(k)
+        return key == 0 or (block is not None and key in block.Rails and block.Rails[key].RailStarted)
+
+    @staticmethod
     def _phase(distance: float, interval: float) -> float:
         ratio = distance / interval
         return ratio - math.floor(ratio + 0.5)
@@ -68,7 +74,7 @@ class ObjectReverse:
             if block is None:
                 return {}
             return {key: f'{_SIDES[-int(wall.direction)]};{wall.object_type}'
-                    for key, wall in getattr(block, attribute).items() if wall.exists}
+                    for key, wall in getattr(block, attribute).items() if wall.exists and ObjectReverse._laid(ctx, k, key)}
 
         ObjectReverse._emit_changes(ctx, [state(k) for k in range(ctx.node_count)], command, command + 'End')
 
@@ -77,6 +83,10 @@ class ObjectReverse:
         sides = {Form.SecondaryRailL: 'R', Form.SecondaryRailR: 'L'}
         for k in range(ctx.node_count - 1):
             for form in ctx.segment_block(k).Forms:
+                # 상대 레일이 없으면 아무것도 그려지지 않는다. 기준 레일만 없으면 상대 쪽 승강장은 그려진다.
+                needed = form.primary_rail if form.secondary_rail < 0 else form.secondary_rail
+                if not ObjectReverse._laid(ctx, k, needed):
+                    continue
                 secondary = sides.get(form.secondary_rail, form.secondary_rail)
                 ctx.add(ctx.position(k),
                         f'.Form {form.primary_rail};{secondary};{form.roof_type};{form.form_type}')

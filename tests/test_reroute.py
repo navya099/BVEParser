@@ -267,6 +267,36 @@ class Reroute(ReverseRoundTrip):
             names = {index: Path(str(o[0] if isinstance(o, list) else o)).name for index, o in rails.items()}
             self.assertEqual((names[0], names[5]), ('track.csv', 'null.csv'))
 
+    def test_slope_objects_keep_their_attitude(self):
+        """높이가 크게 바뀌는 레일의 비탈면은 25m 앞 끝점까지 같은 자리에 있어야 한다"""
+        def ends(loader):
+            route, data, result = loader.current_route, loader.current_route.route_data, []
+            for i, block in enumerate(data.Blocks):
+                for o in block.RailFreeObj.get(9, []):
+                    e = route.Tracks[9].Elements[i]
+                    p, d, s, u = e.WorldPosition, e.WorldDirection, e.WorldSide, e.WorldUp
+                    along = o.TrackPosition - i * 25
+                    cp = math.cos(o.Pitch)
+                    # 물체의 앞쪽 축 (OpenBVE Transformation): Yaw 다음에 Pitch
+                    x, y, z = math.sin(o.Yaw) * cp, math.sin(o.Pitch), math.cos(o.Yaw) * cp
+                    result.append(tuple(
+                        getattr(p, c) + getattr(s, c) * (o.Position.x + 25 * x) + getattr(u, c) * (o.Position.y + 25 * y)
+                        + getattr(d, c) * (along + 25 * z) for c in 'xyz'))
+            return result
+        forward = self.load('f', self.rail_objects() +
+                            '0,.Rail 1;4;0;0,.Rail 9;10;1;5\n25,.Rail 9;13;4;5\n50,.Rail 9;20;11;5\n'
+                            '75,.Rail 9;15;5;5\n100,.Rail 9;12;-3;5,.Curve 600\n125,.RailEnd 9;11;0\n300,.Pitch 0\n')
+        points = self.points(forward, 9)
+        expected = []
+        for station in (25, 50, 75):  # 0m 는 역방향 종점 너머라 제외
+            a, b = points[station], points[station + 25]
+            size = math.dist(a, b)
+            expected.append(tuple(p + (q - p) * 25 / size for p, q in zip(a, b)))
+        for path in (None, '0:1'):
+            actual = ends(self.reroute(forward, path))
+            for item in expected:
+                self.assertLess(min(math.dist(item, other) for other in actual), 0.05)
+
     def test_object_symmetry(self):
         def check(name, text):
             path = self.base / name

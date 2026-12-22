@@ -427,7 +427,7 @@ class Rerouter:
                 world = (p[0] + math.cos(angle) * along + right_x * obj.Position.x,
                          p[1] + obj.Position.y - old.Height,
                          p[2] + math.sin(angle) * along + right_z * obj.Position.x)
-                self._put_free_object(-1, obj, world, angle, i + along / self.interval)
+                self._put_free_object(-1, obj, world, angle, 0.0, i + along / self.interval)
             groups = {key: list(objects or []) for key, objects in old.RailFreeObj.items()}
             for key, objects in self._section_objects(i, old).items():
                 groups.setdefault(key, []).extend(objects)
@@ -445,12 +445,12 @@ class Rerouter:
                     d = Vector3.get_vector3(Vector2(math.cos(angle), math.sin(angle)), old.Pitch)
                     s = Vector3(math.sin(angle), 0.0, -math.cos(angle))
                     u = Vector3.cross(d, s)
-                angle = math.atan2(d.z, d.x)
+                angle, slope = math.atan2(d.z, d.x), d.y / math.hypot(d.x, d.z)
                 for obj in objects:
                     a, b, c = obj.Position.x, obj.Position.y, obj.TrackPosition - station
                     world = (p.x + s.x * a + u.x * b + d.x * c, p.y + s.y * a + u.y * b + d.y * c,
                              p.z + s.z * a + u.z * b + d.z * c)
-                    self._put_free_object(key, obj, world, angle, i + c / self.interval)
+                    self._put_free_object(key, obj, world, angle, slope, i + c / self.interval)
 
         if skipped:
             logger.warning(f'레일이 없는 구간에 놓여 정방향에서도 표시되지 않는 .FreeObj {skipped}개를 뺐습니다.')
@@ -458,8 +458,8 @@ class Rerouter:
             self.warnings.append(f'.FreeObj {len(self.misplaced)}개는 곡선에서 레일과 너무 멀어 최대 '
                                  f'{max(self.misplaced):.1f}m 어긋나게 놓였습니다.')
 
-    def _put_free_object(self, key, obj, world, angle, t):
-        """뒤집은 뒤 같은 월드 좌표가 되도록 새 측점과 간격을 정한다."""
+    def _put_free_object(self, key, obj, world, angle, slope, t):
+        """뒤집은 뒤 같은 월드 좌표와 자세가 되도록 새 측점, 간격, 회전을 정한다."""
         L = self.interval
         n = min(max(int(self._position(t) / L), 0), self.count - 1)
         best = self._locate(key, world, n)
@@ -467,19 +467,47 @@ class Rerouter:
             # 곡선 바깥쪽 먼 물체는 이웃 블록 사이의 틈에 들어가 측점을 맞출 수 없다.
             # 꺾인 옆 레일도 블록 길이와 실제 길이가 다르다. 가장 잘 맞는 다른 레일을 기준으로 적는다.
             best = min([best] + [self._locate(key, world, n, slot) for slot in self.blocks[n].Rails], key=lambda c: c[0])
-        loss, slot, n, across, up, along, heading = best
+        loss, slot, n, across, up, along, heading, new_slope = best
         if loss > 0.3:
             self.misplaced.append(loss)
         position = (n + 1) * L + min(max(along, 0.001 * L + 0.001 - L), 0.0)
         moved = FreeObj(round(position, 3), obj.Type, Vector2(round(across, 4), round(up, 4)),
-                        obj.Yaw + heading - angle, obj.Pitch, obj.Roll)
+                        *self._turned(obj, angle, slope, heading, new_slope))
         if key == -1:
             self.blocks[max(n, 0)].GroundFreeObj.append(moved)
         else:
             self.blocks[max(n, 0)].RailFreeObj.setdefault(slot, []).append(moved)
 
+    @staticmethod
+    def _axes(heading, slope):
+        """레일 좌표축. 열은 오른쪽, 위, 앞"""
+        norm = math.sqrt(1.0 + slope * slope)
+        cos, sin = math.cos(heading), math.sin(heading)
+        return np.array([[sin, -cos * slope / norm, cos / norm],
+                         [0.0, 1.0 / norm, slope / norm],
+                         [-cos, -sin * slope / norm, sin / norm]])
+
+    @staticmethod
+    def _turned(obj, heading, slope, new_heading, new_slope):
+        """기준 레일의 방위각과 기울기가 달라져도 월드 자세가 그대로인 (Yaw, Pitch, Roll)
+
+        기울기 차이를 무시하면 길이 25m 인 비탈면이나 터널은 반대쪽 끝이 몇 m 씩 어긋난다.
+        """
+        if abs(slope) < 1e-9 and abs(new_slope) < 1e-9 or (
+                abs(slope - new_slope) < 1e-9 and abs(heading - new_heading) < 1e-9):
+            return obj.Yaw + new_heading - heading, obj.Pitch, obj.Roll
+        # OpenBVE 의 Transformation 과 같이 Yaw, Pitch, Roll 순서로 물체의 축을 돌린다
+        cy, sy, cp, sp = math.cos(obj.Yaw), math.sin(obj.Yaw), math.cos(obj.Pitch), math.sin(obj.Pitch)
+        cr, sr = math.cos(obj.Roll), math.sin(obj.Roll)
+        across, ahead = np.array([cy, 0.0, -sy]), np.array([sy * cp, sp, cy * cp])
+        up = np.array([-sy * sp, cp, -cy * sp])
+        local = np.column_stack((cr * across - sr * up, cr * up + sr * across, ahead))
+        m = Rerouter._axes(new_heading, new_slope).T @ Rerouter._axes(heading, slope) @ local
+        return (math.atan2(m[0, 2], m[2, 2]), math.asin(min(max(m[1, 2], -1.0), 1.0)),
+                math.atan2(-m[1, 0], m[1, 1]))
+
     def _locate(self, key, world, n, slot=None):
-        """물체가 들어갈 (오차, 레일 번호, 블록, 좌우, 상하, 블록 끝에서의 거리, 방위각)"""
+        """물체가 들어갈 (오차, 레일 번호, 블록, 좌우, 상하, 블록 끝에서의 거리, 방위각, 기울기)"""
         L, wanted = self.interval, slot
         edge = 0.001 * L + 0.001
         visited, best = set(), None
@@ -498,7 +526,7 @@ class Rerouter:
             # base 는 블록 끝이므로 블록 안의 물체는 -L < along <= 0. 다만 BVE 는 노드 바로 앞
             # 0.001 블록을 다음 블록으로 치므로 뒤집은 뒤의 경계도 그만큼 앞에 있다.
             step = 1 if along > 0.0 else -1 if along <= edge - L else 0
-            found = max(along, edge - L - along, 0.0), slot, n, across, up, along, heading
+            found = max(along, edge - L - along, 0.0), slot, n, across, up, along, heading, slope
             if best is None or found[0] < best[0]:
                 best = found
             if not step or n + step in visited or not -1 <= n + step < self.count:

@@ -47,7 +47,7 @@ def main(argv=None):
     parser.add_argument("--path", metavar="경로", dest="forward_path",
                         help="정방향 열차가 달릴 선로 (형식은 --reverse-path 와 같음). route_rerouted.csv 추가 출력")
     parser.add_argument("--join", metavar="결합파일",
-                        help="여러 루트를 이어 route_joined.csv 를 만든다. 한 줄에 '루트 파일;시작;끝;주행 선로'")
+                        help="여러 루트를 이어 route_joined.csv 를 만든다. 한 줄에 '루트 파일;시작;끝;주행 선로;역방향'")
     parser.add_argument("--preview", action="store_true", help="구조물 없이 선형만 읽기")
     parser.add_argument("--encoding", help="루트 인코딩 직접 지정 (예: cp949, cp932, utf-8)")
     args = parser.parse_args(argv)

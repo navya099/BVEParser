@@ -35,6 +35,7 @@ _COMMAND = re.compile(r'\s*([a-z]*)\s*\.\s*([a-z]+)\s*(.*)', re.IGNORECASE | re.
 
 class ForwardRouteWriter:
     """적용이 끝난 루트를 다른 선로로 달리는 정방향 CSV 로 변환. 입력 데이터는 변경하지 않는다."""
+    _DIRECTION = '정방향'
 
     def __init__(self, data, current_route, object_path: str = '', path: str = 'route'):
         """path: 달릴 선로 (path_input 참고)"""
@@ -49,27 +50,33 @@ class ForwardRouteWriter:
 
     def render(self, offset: float = None, joint: bool = False):
         """(머리말, {측점: [명령]}). offset: 첫 블록에 줄 새 측점. 없으면 원래 측점. joint: 끝에 다른 루트를 잇는다"""
-        if self.data.SourceIsRW:
-            raise ValueError('정방향 선로 변경은 CSV 루트만 지원합니다. (RW 루트)')
-        if any(abs(unit - 1.0) > 1e-9 for unit in self.data.SourceUnits):
-            raise ValueError('정방향 선로 변경은 Options.UnitOfLength 를 쓰는 루트를 지원하지 않습니다.')
-        self.network = network = RailNetwork(self.data)
-        self.segments = (resolve_path(self.path, self.data, network) if self.path
-                         else [PathSegment(0, len(network.active) - 1, 0)])
-        for s in self.segments:
-            logger.info(f'정방향 운행 경로: 측점 {network.position(s.start):g}~{network.position(s.end):g} {s.rail}번 레일')
-        self.rerouter = Rerouter(self.data, self.route, network, self.segments, forward=True, joint=joint)
+        self._plan()
+        self.rerouter = Rerouter(self.data, self.route, self.network, self.segments, forward=True, joint=joint)
         data, route = self.rerouter.build()
         self.warnings = self.rerouter.warnings
         self.stations = route.Stations
-        self.ctx = ctx = ForwardContext(data, route, network.first * network.interval if offset is None else offset)
+        self.ctx = ctx = ForwardContext(data, route, self.network.first * self.network.interval
+                                        if offset is None else offset)
         AlignmentReverse.reverse(ctx)
         RailReverse.reverse(ctx)
         ObjectReverse.reverse_track_objects(ctx)
         header, track = self._split_source()
         self._limits(track)
         self._copy_commands(track)
-        return self._header(header), ctx.commands
+        start = self.rerouter.track
+        return self._header(header, start.position[0], float(start.heading[0])), ctx.commands
+
+    def _plan(self):
+        """달릴 선로를 정한다."""
+        if self.data.SourceIsRW:
+            raise ValueError(f'{self._DIRECTION} 선로 변경은 CSV 루트만 지원합니다. (RW 루트)')
+        if any(abs(unit - 1.0) > 1e-9 for unit in self.data.SourceUnits):
+            raise ValueError(f'{self._DIRECTION} 선로 변경은 Options.UnitOfLength 를 쓰는 루트를 지원하지 않습니다.')
+        self.network = network = RailNetwork(self.data)
+        self.segments = (resolve_path(self.path, self.data, network) if self.path
+                         else [PathSegment(0, len(network.active) - 1, 0)])
+        for s in self.segments:
+            logger.info(f'{self._DIRECTION} 운행 경로: 측점 {network.position(s.start):g}~{network.position(s.end):g} {s.rail}번 레일')
 
     # ---- 원본 명령 ----
     def _split_source(self):
@@ -110,10 +117,10 @@ class ForwardRouteWriter:
                     self.skipped_name = arguments.split(';')[0].strip()
         return header, [*states.values(), *track]
 
-    def _header(self, source) -> list[str]:
+    def _header(self, source, position, heading: float) -> list[str]:
         """원본 머리말에서 시점 좌표와, 자유 오브젝트로 옮긴 레일 정의만 바꾼다."""
-        x, y, z = map(float, self.rerouter.track.position[0])
-        degrees = math.degrees(float(self.rerouter.track.heading[0])) % 360.0
+        x, y, z = map(float, position)
+        degrees = math.degrees(heading) % 360.0
         lines, section = [], ''
         structure = self.rerouter.structure
         for text in source:
@@ -149,7 +156,8 @@ class ForwardRouteWriter:
                 pass  # 다른 드라이브: 절대 경로 유지
         return path.replace('/', '\\')
 
-    def _moved(self, position: float) -> float:
+    def moved(self, position: float) -> float:
+        """원본 측점이 놓인 새 측점"""
         return self.ctx.mirror(self.rerouter._moved(position))
 
     def _copy_commands(self, track):
@@ -161,7 +169,7 @@ class ForwardRouteWriter:
             if name in _NOT_MOVED:
                 dropped[name] += 1
             elif name not in _REWRITTEN:
-                self.ctx.add(self._moved(position), text)
+                self.ctx.add(self.moved(position), text)
         if dropped:
             self.warnings.append('레일 번호에 딸린 명령을 옮기지 않았습니다: ' +
                                  ', '.join(f'.{name} {count}개' for name, count in dropped.items()))
@@ -204,7 +212,7 @@ class ForwardRouteWriter:
                 wanted = own[rail][1]
             wanted = '0' if wanted is None else wanted
             if wanted != (written if written is not None else '0'):
-                self.ctx.add(self._moved(position), f'.Limit {wanted}')
+                self.ctx.add(self.moved(position), f'.Limit {wanted}')
             written = wanted
 
     def _unbroken(self, rail, start, end) -> bool:

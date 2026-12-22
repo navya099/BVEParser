@@ -2,6 +2,8 @@
 
 결합 파일은 한 줄에 `루트 파일;시작 측점;끝 측점;주행 선로` 를 적는다. 측점과 레일 번호는 그 루트 기준이고,
 비워 두면 시작은 처음, 끝은 마지막, 선로는 0번이다. `;` 나 `#` 로 시작하는 줄은 주석이다.
+다섯째 칸에 `역방향` 을 적으면 그 루트를 거꾸로 달린다. 측점은 달리는 순서대로 큰 쪽을 먼저 적는다.
+`역;이름;새 이름;정차 측점;정차` 줄은 바로 위 루트의 역을 고친다. 마지막 칸은 `정차` 나 `통과` 다.
 
 각 루트를 접속하는 선로가 0번 레일이 되도록 다시 적은 뒤 차례로 잇는다. BVE 의 레일과 구조물은 0번 레일에
 대한 간격으로 적히므로, 뒤 루트는 앞 루트가 끝나는 자리와 방향에 저절로 맞춰진다.
@@ -15,6 +17,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 from OpenBveApi.System.TextEncoding import TextEncoding
+from Plugins.RouteCsvRw.network.backward_route import BackwardRouteWriter
 from Plugins.RouteCsvRw.network.forward_route import ForwardRouteWriter
 from Plugins.RouteCsvRw.reverseclass.create_route import CreateRouteFILE
 from loggermodule import logger
@@ -47,6 +50,18 @@ class Piece:
     start: float = None
     end: float = None
     path: str = None
+    reverse: bool = False
+    stations: list = field(default_factory=list)
+
+
+@dataclass
+class StationEdit:
+    """결합 파일의 `역` 줄. 없는 값은 그대로 둔다."""
+    line: int
+    name: str
+    new_name: str = ''
+    stop: float = None  # 원본 루트의 측점
+    calls: bool = None  # 정차 True, 통과 False
 
 
 @dataclass
@@ -56,6 +71,7 @@ class _Rendered:
     length: float
     first: dict  # 시작 노드의 {레일: (x, y)}
     last: dict
+    lead: float  # 시작 노드가 접속점에서 벌어진 거리(m). 겹치면 음수
     excess: float  # 끝 노드가 접속점보다 더 간 거리(m)
     cut_station: str  # 시작점 앞에서 잘린 마지막 역
     warnings: list = field(default_factory=list)
@@ -70,15 +86,34 @@ def read_join_file(path: str) -> list[Piece]:
             if not line or line[0] in ';#':
                 continue
             name, *values = [value.strip() for value in line.split(';')]
-            values = (values + [''] * 3)[:3]
+            if name == '역':
+                if not pieces:
+                    raise JoinError(f'{number}행: "역" 줄은 고칠 루트 아래에 적으세요.')
+                pieces[-1].stations.append(_station_edit(values, number))
+                continue
+            values = (values + [''] * 4)[:4]
             try:
                 start, end = (float(value) if value else None for value in values[:2])
             except ValueError:
                 raise JoinError(f'{number}행: 측점을 읽을 수 없습니다. "루트 파일;시작;끝;주행 선로" 로 적으세요.') from None
-            pieces.append(Piece(_find(name, folder, number), start, end, _local(values[2], folder) or None))
+            if values[3].casefold() not in ('', '정방향', '역방향', 'reverse'):
+                raise JoinError(f'{number}행: 다섯째 칸에는 "역방향" 만 적을 수 있습니다: {values[3]}')
+            pieces.append(Piece(_find(name, folder, number), start, end, _local(values[2], folder) or None,
+                                values[3].casefold() in ('역방향', 'reverse')))
     if len(pieces) < 2:
         raise JoinError('결합할 루트를 두 줄 이상 적어야 합니다.')
     return pieces
+
+
+def _station_edit(values, number: int) -> StationEdit:
+    name, new_name, stop, calls = (values + [''] * 4)[:4]
+    try:
+        position = float(stop) if stop else None
+    except ValueError:
+        position = math.nan
+    if not name or position != position or calls not in ('', '정차', '통과'):
+        raise JoinError(f'{number}행: "역;이름;새 이름;정차 측점;정차(또는 통과)" 로 적으세요.')
+    return StationEdit(number, name, new_name.replace(',', ' '), position, {'정차': True, '통과': False}.get(calls))
 
 
 def _local(path: str, folder: str) -> str:
@@ -105,43 +140,127 @@ def _title(path: str) -> str:
 
 
 def _crop(data, route, piece: Piece, last: bool):
-    """[start, end) 구간만 남긴 데이터. 원본은 바꾸지 않는다."""
+    """달릴 구간만 남긴 데이터. 원본은 바꾸지 않는다."""
     L = data.BlockInterval
     first = max(0, data.FirstUsedBlock)
     low, high = first * L, data.TrackPosition
-    start = low if piece.start is None else piece.start
-    end = high if piece.end is None else piece.end
+    start, end = (piece.end, piece.start) if piece.reverse else (piece.start, piece.end)
+    start = low if start is None else start
+    end = high if end is None else end
     name = _title(piece.file)
+    if start > end:
+        raise JoinError(f'{name}: ' + (f'역방향은 달리는 순서대로 큰 측점을 먼저 적으세요. ({start:g};{end:g})' if piece.reverse else
+                                       f'시작 {start:g} 이 끝 {end:g} 보다 큽니다. 거꾸로 달리려면 다섯째 칸에 "역방향" 을 적으세요.'))
     if not low <= start < end <= math.ceil(high / L - 0.001) * L:
-        raise JoinError(f'{name}: 구간 {start:g}~{end:g} 이 노선 범위 {low:g}~{high:g} 를 벗어나거나 순서가 바뀌었습니다.')
+        raise JoinError(f'{name}: 구간 {start:g}~{end:g} 이 노선 범위 {low:g}~{high:g} 를 벗어나 있습니다.')
     a, b = int(start / L + 0.5), int(end / L + 0.5)
     if a >= b:
         raise JoinError(f'{name}: 구간이 너무 짧습니다.')
     cropped = copy.copy(data)
     cropped.FirstUsedBlock, cropped.TrackPosition = a, b * L
-    if not last:
+    if piece.reverse or not last:
         # 접속점 너머는 다음 루트가 그린다
-        cropped.Blocks = data.Blocks[:b + 1]
+        cropped.Blocks = data.Blocks[:] if piece.reverse else data.Blocks[:b + 1]
         end_block = cropped.Blocks[b] = copy.copy(data.Blocks[b])
         end_block.RailFreeObj, end_block.GroundFreeObj, end_block.RailPole = {}, [], {}
+    if piece.reverse:
+        _carry_states(cropped, first, a)
     tracks = {key: SimpleNamespace(Elements=track.Elements[a - first:]) for key, track in route.Tracks.items()}
     return cropped, SimpleNamespace(Comment=route.Comment, Stations=route.Stations, Tracks=tracks), name
 
 
-def _render(loader, piece: Piece, last: bool, offset: float) -> _Rendered:
+def _carry_states(data, first: int, a: int):
+    """구간 앞에서 정한 배경과 속도 제한을 구간의 첫 블록에 적어 둔다."""
+    block = data.Blocks[a] = copy.copy(data.Blocks[a])
+    before = data.Blocks[first:a]
+    if block.Background < 0:
+        block.Background = next((b.Background for b in reversed(before) if b.Background >= 0), -1)
+    limit = next((b.Limits[-1] for b in reversed(before) if b.Limits), None)
+    start = a * data.BlockInterval
+    if limit is not None and not any(own.TrackPosition <= start for own in block.Limits):
+        limit = copy.copy(limit)
+        limit.TrackPosition = start
+        block.Limits = [limit, *block.Limits]
+
+
+def _render(loader, piece: Piece, first: bool, last: bool, offset: float) -> _Rendered:
     data, route, name = _crop(loader.current_route.route_data, loader.current_route, piece, last)
     try:
-        writer = ForwardRouteWriter(data, route, loader.object_path, piece.path)
-        header, commands = writer.render(offset, joint=not last)
+        writer = (BackwardRouteWriter if piece.reverse else ForwardRouteWriter)(data, route, loader.object_path, piece.path)
+        header, commands = writer.render(offset, joint=not (first if piece.reverse else last))
     except ValueError as error:
         raise JoinError(f'{name}: {error}') from error
+    for edit in piece.stations:
+        _edit_station(commands, edit, writer)
     blocks = writer.ctx.data.Blocks
     n = writer.ctx.node_count - 1
-    first = {k: (r.RailStart.x, r.RailStart.y) for k, r in blocks[0].Rails.items() if k == 0 or r.RailStarted}
-    ending = {k: (r.RailEnd.x, r.RailEnd.y) for k, r in blocks[n].Rails.items()
-              if k == 0 or (k in blocks[n - 1].Rails and blocks[n - 1].Rails[k].RailStarted)}
-    return _Rendered(header, commands, n * writer.ctx.interval, first, ending, writer.rerouter.excess, writer.skipped_name,
+    low = {k: (r.RailStart.x, r.RailStart.y) for k, r in blocks[0].Rails.items() if k == 0 or r.RailStarted}
+    high = {k: (r.RailEnd.x, r.RailEnd.y) for k, r in blocks[n].Rails.items()
+            if k == 0 or (k in blocks[n - 1].Rails and blocks[n - 1].Rails[k].RailStarted)}
+    lead, excess = 0.0, writer.rerouter.excess
+    if piece.reverse:
+        low, high = ({k: (-x, y) for k, (x, y) in rails.items()} for rails in (high, low))
+        lead, excess = excess, lead
+    return _Rendered(header, commands, n * writer.ctx.interval, low, high, lead, excess, writer.skipped_name,
                      [f'{name}: {warning}' for warning in writer.warnings])
+
+
+def _stations(commands):
+    """[(측점, 자리, 역 이름 또는 None(정차 위치))] 를 순서대로"""
+    result = []
+    for position in sorted(commands):
+        for i, text in enumerate(commands[position]):
+            match = _COMMAND.fullmatch(text)
+            name = match[1].lower() if match else ''
+            if name in ('sta', 'station'):
+                result.append((position, i, match[2].strip().lstrip('(').split(';')[0].strip()))
+            elif name in ('stop', 'stoppos'):
+                result.append((position, i, None))
+    return result
+
+
+def _edit_station(commands, edit: StationEdit, writer):
+    stations = _stations(commands)
+    at = next((i for i, s in enumerate(stations) if s[2] == edit.name), None)
+    if at is None:
+        names = ', '.join(s[2] for s in stations if s[2] is not None)
+        raise JoinError(f'{edit.line}행: 이 구간에 {edit.name} 역이 없습니다. 있는 역: {names or "없음"}')
+    position, i, _ = stations[at]
+    match = _COMMAND.fullmatch(commands[position][i])
+    arguments = match[2].strip()
+    if arguments.startswith('(') and arguments.endswith(')'):
+        arguments = arguments[1:-1]
+    values = arguments.split(';')
+    values += [''] * (9 - len(values))
+    if edit.new_name:
+        values[0] = edit.new_name
+    if edit.calls is False:
+        values[1] = 'P'
+    elif edit.calls and match[1].lower() == 'sta':
+        if values[1].strip().upper() in ('P', 'L', 'B', 'D'):
+            values[1] = ''
+        if values[8].strip() == '0':
+            values[8] = ''  # 통과역으로 적어 둔 정차 시간 0초 대신 기본값
+    commands[position][i] = f'.{match[1]} ' + ';'.join(values)
+    if edit.stop is None:
+        return
+    network = writer.network
+    inside = network.position(0) <= edit.stop <= network.position(len(network.active) - 1)
+    target = round(writer.moved(edit.stop), 3)
+    following = next((s[0] for s in stations[at + 1:] if s[2] is not None), math.inf)
+    if not inside or not position <= target < following:
+        raise JoinError(f'{edit.line}행: 정차 측점 {edit.stop:g} 이 {edit.name}역의 시작보다 앞이거나 구간, 다음 역을 넘어갑니다.')
+    text = '.Stop 0'
+    old = []
+    for item in stations[at + 1:]:
+        if item[2] is not None:
+            break
+        old.append(item)
+    if old:
+        text = commands[old[0][0]][old[0][1]]
+    for p, j, _ in sorted(old, reverse=True):
+        del commands[p][j]
+    commands.setdefault(target, []).append(text)
 
 
 class RouteJoiner:
@@ -171,7 +290,7 @@ class RouteJoiner:
                 if object_path not in (None, folder):
                     raise JoinError('같은 Railway 폴더에 있는 루트끼리만 결합할 수 있습니다.')
                 interval, object_path = L, folder
-                part = _render(loader, piece, index == len(self.pieces) - 1, offset)
+                part = _render(loader, piece, index == 0, index == len(self.pieces) - 1, offset)
             finally:
                 loader.close()
             self.warnings += part.warnings
@@ -179,6 +298,9 @@ class RouteJoiner:
                 self._report_joint(previous, part, offset)
             self._append(part, offset, index == 0)
             previous, offset = part, offset + part.length
+        if any(piece.reverse for piece in self.pieces):
+            # 역방향의 오브젝트는 측점 뒤쪽으로 뻗어 있어, 측점만 보고 지우면 보이는 것이 사라진다
+            self.header += ['With Options', '.ObjectVisibility 1']
         self._check_stations()
         for message in self.warnings:
             logger.warning(message)
@@ -193,9 +315,10 @@ class RouteJoiner:
         met = [k for k in others if any(math.dist(after.first[k], point) <= _MATCH for point in before.last.values())]
         near = [k for k in before.last if k != 0 and k < 200 and math.hypot(*before.last[k]) > _MATCH]
         logger.info(f'접속점 {offset:g}: 뒤 루트의 옆 선로 {len(others)}개 중 {len(met)}개가 앞 루트와 이어집니다.')
-        if abs(before.excess) > 0.01:
-            logger.info(f'접속점 {offset:g}: 블록 길이에 맞추느라 앞뒤로 {abs(before.excess):.1f}m '
-                        f'{"벌어집니다" if before.excess > 0 else "겹칩니다"}.')
+        gap = before.excess + after.lead
+        if abs(gap) > 0.01:
+            logger.info(f'접속점 {offset:g}: 블록 길이에 맞추느라 앞뒤로 {abs(gap):.1f}m '
+                        f'{"벌어집니다" if gap > 0 else "겹칩니다"}.')
         if others and near and not met:
             self.warnings.append(f'측점 {offset:g} 의 접속점에서 옆 선로가 하나도 이어지지 않습니다. '
                                  '접속 측점과 레일 번호를 확인하세요.')
@@ -332,28 +455,14 @@ class RouteJoiner:
         match = _COMMAND.fullmatch(text)
         return match[1].lower() if match else ''
 
-    @staticmethod
-    def _stations(commands):
-        """[(측점, 자리, 역 이름 또는 None(정차 위치))] 를 순서대로"""
-        result = []
-        for position in sorted(commands):
-            for i, text in enumerate(commands[position]):
-                match = _COMMAND.fullmatch(text)
-                name = match[1].lower() if match else ''
-                if name in ('sta', 'station'):
-                    result.append((position, i, match[2].strip().lstrip('(').split(';')[0].strip()))
-                elif name in ('stop', 'stoppos'):
-                    result.append((position, i, None))
-        return result
-
     def _drop_cut_stops(self, commands, cut_station):
         """역은 시작점 앞에서 잘리고 정차 위치만 남으면 뺀다. 두면 앞 루트의 마지막 역에 붙는다."""
         orphans = []
-        for item in self._stations(commands):
+        for item in _stations(commands):
             if item[2] is not None:
                 break
             orphans.append(item)
-        before = self._stations(self.commands)
+        before = _stations(self.commands)
         # 앞 루트의 마지막 역이 같은 역이고 정차 위치가 잘려 나갔으면 이어서 쓴다
         if not orphans or before and before[-1][2] is not None and before[-1][2] == cut_station:
             return
@@ -363,7 +472,7 @@ class RouteJoiner:
 
     def _merge_station(self, commands):
         """접속점에 걸친 역이 양쪽 루트에 다 있으면 하나로 만든다."""
-        before, after = self._stations(self.commands), self._stations(commands)
+        before, after = _stations(self.commands), _stations(commands)
         last = max((i for i, s in enumerate(before) if s[2] is not None), default=None)
         if last is None or not after or after[0][2] is None or after[0][2] != before[last][2]:
             return
@@ -378,7 +487,7 @@ class RouteJoiner:
         logger.info(f'접속점의 {before[last][2]}역을 하나로 합쳤습니다.')
 
     def _check_stations(self):
-        stations = self._stations(self.commands)
+        stations = _stations(self.commands)
         lonely = [s[2] for s, following in zip(stations, [*stations[1:], (0, 0, '')])
                   if s[2] is not None and following[2] is not None]
         if lonely:

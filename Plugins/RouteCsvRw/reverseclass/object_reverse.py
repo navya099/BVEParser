@@ -15,6 +15,7 @@ class ObjectReverse:
         ObjectReverse._reverse_walls(ctx, 'RailWall', '.Wall')
         ObjectReverse._reverse_walls(ctx, 'RailDike', '.Dike')
         ObjectReverse._reverse_forms(ctx)
+        ObjectReverse._reverse_cracks(ctx)
         ObjectReverse._reverse_ground(ctx)
         ObjectReverse._reverse_background(ctx)
         ObjectReverse._reverse_free_objects(ctx)
@@ -79,6 +80,12 @@ class ObjectReverse:
                 secondary = sides.get(form.secondary_rail, form.secondary_rail)
                 ctx.add(ctx.position(k),
                         f'.Form {form.primary_rail};{secondary};{form.roof_type};{form.form_type}')
+
+    @staticmethod
+    def _reverse_cracks(ctx: ReverseContext):
+        for k in range(ctx.node_count - 1):
+            for crack in ctx.segment_block(k).Cracks:
+                ctx.add(ctx.position(k), f'.Crack {crack.primary_rail};{crack.secondary_rail};{crack.crack_type}')
 
     @staticmethod
     def _reverse_ground(ctx: ReverseContext):

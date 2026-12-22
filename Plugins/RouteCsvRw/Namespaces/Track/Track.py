@@ -13,6 +13,7 @@ from Plugins.RouteCsvRw.Structures.Route.RailCycle import RailCycle
 from Plugins.RouteCsvRw.Structures.Route.StationStop import Stop
 from Plugins.RouteCsvRw.Structures.Direction import Direction, Parser9
 from Plugins.RouteCsvRw.Structures.Route.Rail import Rail
+from Plugins.RouteCsvRw.Structures.Route.Switch import Switch
 from Plugins.RouteCsvRw.Structures.Route.WallDike import WallDike
 from Plugins.RouteCsvRw.Structures.Signals.Signal import Signal
 from Plugins.RouteCsvRw.Structures.Signals.Transponder import Transponder
@@ -2455,10 +2456,18 @@ class Parser7:
                 pass
             case TrackCommand.PatternEnd:
                 pass
-            case TrackCommand.Switch:
-                pass
-            case TrackCommand.SwitchT:
-                pass
+            case TrackCommand.Switch | TrackCommand.SwitchT:
+                rails = [0, 0]
+                for i, name in enumerate(('RailIndex', 'RailIndex2')):
+                    if len(arguments) > i and len(arguments[i]) > 0:
+                        success, rails[i] = NumberFormats.try_parse_int_vb6(arguments[i])
+                        if not success or rails[i] < 0:
+                            logger.error(f'{name} is invalid in {command} at line {expression.Line} , '
+                                         f'column {expression.Column} in file {expression.File}')
+                            return
+                data.SwitchUsed = True
+                data.Blocks[block_index].Switches.append(
+                    Switch(data.TrackPosition, *rails, Trailing=command == TrackCommand.SwitchT))
             case TrackCommand.PlayerPath:
                 pass
             case TrackCommand.RailLimit:

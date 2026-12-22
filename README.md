@@ -33,6 +33,23 @@ python main_cui.py route.csv -o 저장폴더 --reverse    # route_reversed.csv �
 python main_cui.py route.csv -o 저장폴더 --preview    # 구조물 없이 선형만
 ```
 
+### 역방향 열차가 달릴 선로 고르기
+
+`--reverse-path` 로 역방향 루트의 0번 레일이 될 선로를 정합니다. 측점과 레일 번호는 모두 **정방향 루트 기준**입니다.
+
+```
+python main_cui.py route.csv -o 저장폴더 --reverse-path 0:1             # 1번 레일(예: 상선)로 주행
+python main_cui.py route.csv -o 저장폴더 --reverse-path "10000:1,43300:2"  # 10000 에서 1번, 43300 에서 2번 레일
+python main_cui.py route.csv -o 저장폴더 --reverse-path 경로.txt          # 한 줄에 "측점,레일" 또는 "측점,.switch 0;2;..."
+python main_cui.py route.csv -o 저장폴더 --reverse-path route            # 루트에 있는 .Switch 를 그대로 사용
+```
+
+- 지정한 지점 사이의 분기기(건넘선)는 레일 좌표가 만나는 곳에서 자동으로 찾습니다. 이어지지 않으면 끊긴 측점을 알려 줍니다.
+- 새 0번 레일은 `.Curve`/`.Pitch` 로 다시 만들고, 다른 레일과 오브젝트는 제자리에 있도록 새 0번 레일 기준으로 옮깁니다.
+- 원래 0번 레일은 그 구간에서 비는 번호(달리는 레일의 번호)를 씁니다.
+- 블록이 25m 단위라 레일의 시작·끝과 분기 위치는 최대 반 블록, 분기부의 0번 레일은 좌우로 최대 20cm 정도 달라질 수 있습니다.
+- 속도 제한은 정방향 0번 레일의 값입니다. 분기기와 대피선의 제한은 직접 추가하세요.
+
 테스트는 파일별로 실행합니다: `python tests/test_reverse.py`
 
 ---

@@ -1,0 +1,169 @@
+"""역방향 0번 레일 변경 검증: 만든 CSV 를 다시 읽어 월드 좌표를 정방향과 비교한다."""
+import math
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_reverse import HEADER, ReverseRoundTrip
+from Plugins.RouteCsvRw.network.path_input import resolve_path
+from Plugins.RouteCsvRw.network.rail_network import PathError, RailNetwork
+
+
+def parallel(curve=''):
+    """4m 옆의 1번 레일, 500~550m 의 건넘선 2번, 1000m 부터 대피선 3번"""
+    lines = {0: ['.Rail 1;4;0;1', '.Sta 가역;;;;L', '.Limit 80', '.Pole 0;1;0;50;0', '.Wall 1;R;0'],
+             100: ['.Stop 0'], 500: ['.Rail 2;0;0;0', '.FreeObj 0;0;-3;1;30', '.FreeObj 1;0;2;0;10'],
+             525: ['.Rail 2;2;0;0'], 550: ['.RailEnd 2;4;0'], 610: ['.FreeObj 1;0;3;0.5;45'],
+             800: ['.Pitch 8'], 1000: ['.Rail 3;4;0;0'], 1050: ['.Rail 3;8;0;0'],
+             1100: ['.Form 3;R;0;0', '.Sta 나역;;;;L'], 1125: ['.Form 3;R;0;0'], 1200: ['.Stop 0'],
+             1300: ['.Rail 3;8;0;0'], 1350: ['.RailEnd 3;4;0'], 1337: ['.FreeObj -1;0;6;0;20'],
+             1500: ['.Pitch 0']}
+    for item in filter(None, curve.split('|')):
+        position, command = item.split(',', 1)
+        lines.setdefault(int(position), []).insert(0, command)
+    return HEADER + ''.join(f'{p},{command}\n' for p in sorted(lines) for command in lines[p])
+
+
+CURVED = '200,.Curve 600;80|450,.Curve 0|700,.Curve -400;100|1000,.Curve 0|1375,.Curve 800;0'
+
+
+class Reroute(ReverseRoundTrip):
+    def reroute(self, forward, path):
+        forward.reverse_path = path
+        return self.reverse(forward, 'r')
+
+    def path(self, loader, text):
+        data = loader.current_route.route_data
+        network = RailNetwork(data)
+        return [(network.position(s.start), network.position(s.end), s.rail)
+                for s in resolve_path(text, data, network)]
+
+    def objects(self, loader):
+        """자유 오브젝트의 월드 좌표와 방향"""
+        route, data, result = loader.current_route, loader.current_route.route_data, []
+        for i, block in enumerate(data.Blocks):
+            for key, objects in block.RailFreeObj.items():
+                e = route.Tracks[key].Elements[i]
+                p, d, s, u = e.WorldPosition, e.WorldDirection, e.WorldSide, e.WorldUp
+                for o in objects:
+                    a, b, c = o.Position.x, o.Position.y, o.TrackPosition - i * data.BlockInterval
+                    yaw = math.atan2(d.x, d.z) + o.Yaw
+                    result.append((p.x + s.x * a + u.x * b + d.x * c, p.y + s.y * a + u.y * b + d.y * c,
+                                   p.z + s.z * a + u.z * b + d.z * c, math.cos(yaw), math.sin(yaw)))
+        return result
+
+    def distance_to_rail(self, loader, key, point):
+        points = [p for s, p in sorted(self.points(loader, key).items())]
+        best = math.inf
+        for a, b in zip(points, points[1:]):
+            v = [y - x for x, y in zip(a, b)]
+            u = sum((p - x) * d for p, x, d in zip(point, a, v)) / sum(d * d for d in v)
+            best = min(best, math.dist(point, [x + d * min(max(u, 0), 1) for x, d in zip(a, v)]))
+        return best
+
+    def test_whole_route_on_other_track(self):
+        for curve in ('', CURVED):
+            forward = self.load('f', parallel(curve))
+            backward = self.reroute(forward, '0:1')
+            self.assertEqual(self.path(forward, '0:1'), [(0, 1500, 1)])
+            main, other = self.points(backward, 0), self.points(backward, 1)
+            self.assertGreater(len(other), 55)
+            for station in (s for s in main if s <= 1475 and s in other):
+                # 곡선에서는 정방향 레일이 25m 현으로 그려지므로 호와의 차이만큼 여유를 둔다
+                self.assertLess(self.distance_to_rail(forward, 1, main[station]), 0.25 if curve else 0.001)
+                self.assertLess(self.distance_to_rail(forward, 0, other[station]), 0.25 if curve else 0.001)
+
+    def test_objects_stay_in_place(self):
+        for path in (None, '0:1', '0:0,700:1', '1150:3'):
+            forward = self.load('f', parallel(CURVED))
+            backward = self.reroute(forward, path)
+            a, b = self.objects(forward), self.objects(backward)
+            self.assertEqual(len(a), len(b))
+            for item in a:
+                near = min(b, key=lambda other: math.dist(item[:3], other[:3]))
+                self.assertLess(math.dist(item[:3], near[:3]), 0.003, path)
+                self.assertLess(math.dist(item[3:], near[3:]), 1e-4, path)
+
+    def test_crossover_is_found_and_driven_smoothly(self):
+        forward = self.load('f', parallel())
+        self.assertEqual(self.path(forward, '0:0,700:1'), [(0, 500, 0), (500, 550, 2), (550, 1500, 1)])
+        backward = self.reroute(forward, '0:0,700:1')
+        main = self.points(backward, 0)
+        for station in (s for s in main if s <= 1475):
+            rail = min(self.distance_to_rail(forward, key, main[station]) for key in (0, 1, 2))
+            self.assertLess(rail, 0.25)
+        # 끝까지 가면 정방향 시점의 0번 레일 위에 있다
+        self.assertLess(self.distance_to_rail(forward, 0, main[1450]), 0.01)
+        radii = [abs(b.CurrentTrackState.CurveRadius) for b in backward.current_route.route_data.Blocks
+                 if b.CurrentTrackState.CurveRadius]
+        self.assertGreater(min(radii), 200)
+
+    def test_station_and_attributes_follow_track(self):
+        forward = self.load('f', parallel())
+        backward = self.reroute(forward, '1150:3')
+        stations = {s.Name: s for s in backward.current_route.Stations}
+        # 3번 레일의 승강장은 정방향 오른쪽 = 역방향 왼쪽. 0번을 지나는 가역은 좌우만 바뀐다
+        self.assertEqual((stations['나역'].OpenLeftDoors, stations['나역'].OpenRightDoors), (True, False))
+        blocks = backward.current_route.route_data.Blocks
+        stops = [s.TrackPosition for b in blocks for s in b.StopPositions]
+        self.assertAlmostEqual(stops[0] - stations['나역'].DefaultTrackPosition, 100, delta=1)
+        self.assertAlmostEqual(stops[1] - stops[0], 1100, delta=1)
+        forms = [(f.primary_rail, f.secondary_rail) for b in blocks for f in b.Forms]
+        self.assertEqual(forms, [(0, -1), (0, -1)])
+
+        backward = self.reroute(self.load('f', parallel()), '0:1')
+        blocks = backward.current_route.route_data.Blocks
+        self.assertEqual({(b.RailType[0], b.RailType[1]) for b in blocks[1:59]}, {(1, 0)})
+        self.assertTrue(blocks[10].RailWall[0].exists and blocks[10].RailPole[1].Exists)
+
+    def test_route_switches_and_files(self):
+        text = parallel() + ''
+        text = text.replace('500,.FreeObj 0', '500,.Switch 0;2;2;;P21;본선;건넘선\n500,.FreeObj 0', 1)
+        text = text.replace('550,.RailEnd', '550,.Switch 2;1;1\n550,.RailEnd', 1)
+        forward = self.load('f', text)
+        expected = [(0, 500, 0), (500, 550, 2), (550, 1500, 1)]
+        self.assertEqual(self.path(forward, 'route'), expected)
+        file = self.base / '경로.txt'
+        file.write_text(',;역\n500,.switch 0;2;2;;P21;본선;건넘선\n.raillimit 2;90;\n550,.switch 2;1;1;;P21\n',
+                        encoding='cp949')
+        self.assertEqual(self.path(forward, str(file)), expected)
+        file.write_text('; 측점,레일\n0,0\n700, 1\n', encoding='utf-8')
+        self.assertEqual(self.path(forward, str(file)), expected)
+
+    def test_impossible_paths_are_explained(self):
+        forward = self.load('f', parallel())
+        for path, message in (('0:9', '9번 레일이 노선에 없습니다'), ('9000:1', '밖입니다'),
+                              ('0:3', '있는 구간: 1000~1350'), ('700:1,1400:0', '이어진 선로가 없습니다'),
+                              ('route', '.Switch 명령이 없습니다'), ('없는파일.txt', '읽을 수 없습니다'),
+                              ('100:0,100:1', '서로 다른 레일')):
+            with self.assertRaises(PathError) as caught:
+                self.path(forward, path)
+            self.assertIn(message, str(caught.exception))
+        forward.reverse_path = forward.reverse = '0:9'
+        ok, error = forward.export(self.base / 'bad')
+        self.assertFalse(ok)
+        self.assertIn('9번 레일', error)
+
+    def test_reused_rail_number(self):
+        """하선이 끝나고 같은 자리에서 다른 번호로 이어져도 따라간다"""
+        forward = self.load('f', HEADER + '0,.Rail 1;4;0;0\n300,.RailEnd 1;4;0,.Rail 5;4;0;1\n600,.Pitch 0\n')
+        self.assertEqual(self.path(forward, '0:1'), [(0, 300, 1), (300, 600, 5)])
+        backward = self.reroute(forward, '0:1')
+        main = self.points(backward, 0)
+        self.assertTrue(all(abs(p[0] - 4) < 1e-6 or abs(p[2] - 4) < 1e-6 or
+                            self.distance_to_rail(forward, 1, p) < 0.01 or self.distance_to_rail(forward, 5, p) < 0.01
+                            for s, p in main.items() if s < 600))
+
+
+def load_tests(loader, tests, pattern):
+    suite = unittest.TestSuite()
+    for name in loader.getTestCaseNames(Reroute):
+        if name in vars(Reroute):  # 상속한 역방향 테스트는 test_reverse.py 에서 실행한다
+            suite.addTest(Reroute(name))
+    return suite
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -4,10 +4,16 @@
 > 본 프로젝트는 OpenBVE의 C# 기반 파서 엔진을 Python으로 포팅한 비공식 프로젝트입니다.
 
 
+## - 2026-12-22 — 역방향 0번 레일 변경 (OpenBVE 실행 확인 필요)
+- 역방향 열차가 달릴 선로를 `--reverse-path`(CUI) 또는 입력칸(GUI)으로 지정. 레일 연결을 좌표로 찾아 건넘선을 지나는 경로를 자동으로 만든다. 사용법은 README 참고.
+- 구조 변경: 정방향 데이터 → 레일 연결망·경로(`network/rail_network.py`) → 새 0번 레일 선형(`network/geometry.py`) → 재배치(`network/reroute.py`) → 뒤집어 저장(`reverseclass`). 0번 레일을 그대로 쓰는 역방향도 같은 과정을 거친다.
+- **역방향 결과가 바뀌는 수정**: 곡선이나 꺾인 옆 레일에 붙은 자유 오브젝트가 월드 좌표에서 어긋나던 문제. 간격을 그대로 옮기지 않고 월드 좌표에서 다시 계산한다.
+- `.Crack` 을 역방향으로 옮김. `.Switch`/`.SwitchT` 를 읽어 경로로 쓸 수 있음(역방향 CSV 에는 적지 않음).
+
 ## - 2026-12-21 — 브랜치 통합, 원본 파서와의 차이 수정 (Windows·실제 루트 확인 필요)
 - `exporter_module`, `reverse-mode` 브랜치를 통합. 나머지 브랜치는 이미 main에 포함되어 있었음.
 - 역방향 루트: `--reverse`(CUI) 또는 체크박스(GUI)로 저장 폴더에 `route_reversed.csv` 출력. 미리보기: `--preview`.
-- 역방향에서 변환하지 않는 항목: 신호, 구간(Section), 트랜스폰더, 행선 변경, Crack, Brightness, 역 시각표·통과 경보·음향.
+- 역방향에서 변환하지 않는 항목: 신호, 구간(Section), 트랜스폰더, 행선 변경, Brightness, 역 시각표·통과 경보·음향.
 - **좌표가 바뀔 수 있는 수정**: `.Turn` 반영, `Options.UnitOfLength`/`BlockLength` 단위 적용, 측선 캔트 단위(mm→m), 다선 전주의 좌우 부호.
 - 파서: `Options.CantBehavior`, `.Sta` 인수 위치, `HH.MMSS` 시각, RW의 [Railway] 외 구역 유지, `명령 (인수)` 형식에서 인수 끝 두 글자가 잘리던 문제, RW에서 `EnableBveTsHacks` 사용 시 중단되던 문제.
 - `$Include` 경로는 원본과 같이 항상 메인 루트 파일 폴더를 기준으로 찾고, 파일이 없으면 건너뛰고 목록을 경고로 표시.

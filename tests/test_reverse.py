@@ -131,7 +131,8 @@ class ReverseRoundTrip(unittest.TestCase):
                 # 옆 레일은 꺾임(.Turn)에서 재는 방향이 달라져 1cm 남짓 차이가 난다
                 self.assertSamePoint(a[station], b[station], 1e-4 if key == 0 else 0.02)
         def view(loader):
-            return sorted((s.starting_distance, s.category, s.rail_key, Path(s.object_name).name,
+            # 전주는 역방향에서 자유 오브젝트로 적힌다
+            return sorted((s.starting_distance, s.category.replace('pole', 'freeobj'), s.rail_key, Path(s.object_name).name,
                            round(s.x, 3) + 0.0, round(s.y, 3) + 0.0, round(s.z, 3) + 0.0)
                           for s in self.structures(loader) if s.starting_distance <= 500)
         a, b = view(forward), view(twice)
@@ -149,9 +150,9 @@ class ReverseRoundTrip(unittest.TestCase):
         forward = self.load('f', HEADER + FULL)
         backward = self.reverse(forward, 'r')
         a, b = self.structures(forward), self.structures(backward)
-        self.assertEqual(Counter(s.category for s in a), Counter(s.category for s in b))
+        self.assertEqual(*(Counter(s.category.replace('pole', 'freeobj') for s in items) for items in (a, b)))
         poles = [sorted((round(s.x, 3) + 0.0, round(s.y, 3) + 0.0) for s in items
-                        if s.category == 'pole' and 'p0' in s.object_name) for items in (a, b)]
+                        if 'p0' in s.object_name) for items in (a, b)]
         self.assertEqual(*poles)
 
     def test_limits_keep_their_section(self):
@@ -204,7 +205,7 @@ class ReverseRoundTrip(unittest.TestCase):
             self.assertAlmostEqual(a[i].CurrentTrackState.CurveCant, -b[11 - i].CurrentTrackState.CurveCant)
 
     def test_pole_interval_out_of_phase(self):
-        forward = self.load('f', HEADER + '0,.Pole 0;0;0;50;0\n125,.Pitch 0\n')
+        forward = self.load('f', HEADER + '0,.Pole 0;0;1;50;0\n125,.Pitch 0\n')
         backward = self.reverse(forward, 'r')
         def stations(loader):
             return sorted(s.starting_distance for s in self.structures(loader)

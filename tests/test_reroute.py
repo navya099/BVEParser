@@ -41,7 +41,7 @@ class Reroute(ReverseRoundTrip):
         return [(network.position(s.start), network.position(s.end), s.rail)
                 for s in resolve_path(text, data, network)]
 
-    def objects(self, loader):
+    def objects(self, loader, types=None):
         """자유 오브젝트의 월드 좌표와 방향"""
         route, data, result = loader.current_route, loader.current_route.route_data, []
         for i, block in enumerate(data.Blocks):
@@ -58,6 +58,8 @@ class Reroute(ReverseRoundTrip):
                     s = Vector3(d.z / flat, 0.0, -d.x / flat)
                     u = Vector3.cross(d, s)
                 for o in objects:
+                    if types is not None and o.Type not in types:
+                        continue
                     a, b, c = o.Position.x, o.Position.y, o.TrackPosition - i * data.BlockInterval
                     yaw = math.atan2(d.x, d.z) + o.Yaw
                     result.append((p.x + s.x * a + u.x * b + d.x * c, p.y + s.y * a + u.y * b + d.y * c,
@@ -89,7 +91,7 @@ class Reroute(ReverseRoundTrip):
         for path in (None, '0:1', '0:0,700:1', '1150:3'):
             forward = self.load('f', parallel(CURVED))
             backward = self.reroute(forward, path)
-            a, b = self.objects(forward), self.objects(backward)
+            a, b = self.objects(forward), self.objects(backward, {0})
             self.assertEqual(len(a), len(b))
             for item in a:
                 near = min(b, key=lambda other: math.dist(item[:3], other[:3]))
@@ -126,7 +128,8 @@ class Reroute(ReverseRoundTrip):
         backward = self.reroute(self.load('f', parallel()), '0:1')
         blocks = backward.current_route.route_data.Blocks
         self.assertEqual({(b.RailType[0], b.RailType[1]) for b in blocks[1:59]}, {(1, 0)})
-        self.assertTrue(blocks[10].RailWall[0].exists and blocks[10].RailPole[1].Exists)
+        self.assertTrue(blocks[10].RailWall[0].exists and any(
+            b.RailFreeObj.get(1) for b in blocks[9:12]))  # 정방향 0번의 전주
 
     def test_route_switches_and_files(self):
         text = parallel() + ''
@@ -201,6 +204,25 @@ class Reroute(ReverseRoundTrip):
             self.assertTrue(any(w.exists for b in blocks for w in b.RailWall.values()))  # 좌우 한 쌍은 그대로 .Wall
         self.assertEqual(len(forward.current_route.route_data.Structure.FreeObjects), count)
 
+    def test_gantry_poles_keep_their_place(self):
+        """문형 전주는 옆으로 밀거나 뒤집지 않고 같은 자리에 180도 돌려 놓는다"""
+        forward = self.load('f', HEADER.replace('.Pole(0;0)', '.Pole(1;3) sub/fl.csv\n.Pole(0;0)', 1) +
+                            '0,.Rail 1;4;0;0,.Pole 0;1;1;50;3\n100,.Curve 400,.Pole 0;1;0;50;3\n'
+                            '300,.PoleEnd 0\n500,.Curve 0\n600,.Pitch 0\n')
+        points, expected = self.points(forward, 0), []
+        for station in range(0, 300, 50):
+            a, b = points[station], points[station + 25]
+            yaw = math.atan2(b[0] - a[0], b[2] - a[2])
+            offset = -3.8 if station < 100 else 0.0
+            expected.append((a[0] + math.cos(yaw) * offset, a[1], a[2] - math.sin(yaw) * offset,
+                             math.cos(yaw), math.sin(yaw)))
+        for path in (None, '0:1'):
+            backward = self.reroute(forward, path)
+            actual = self.objects(backward)
+            self.assertEqual(len(actual), 6)
+            for item in expected:
+                self.assertLess(min(math.dist(item, other) for other in actual), 0.03)
+
     def test_side_rails_reach_reversed_start(self):
         """새 0번 레일의 길이가 달라져도 옆 레일이 첫 블록부터 깔린다"""
         text = parallel(CURVED).replace('1500,.Pitch 0', '1500,.Pitch 0,.Rail 1;4;0;1')
@@ -213,11 +235,12 @@ class Reroute(ReverseRoundTrip):
                          '150,.FreeObj 1;0;2\n200,.FreeObj 0;0;2\n300,.Pitch 0\n')
         backward = self.reroute(self.load('f', text), None)
         blocks = backward.current_route.route_data.Blocks
-        self.assertEqual(sum(len(o) for b in blocks for o in b.RailFreeObj.values()), 1)
+        self.assertEqual(sum(o.Type == 0 for b in blocks for v in b.RailFreeObj.values() for o in v), 1)
+        # 전주는 정방향 0, 25, 50, 75m 에만 선다. 레일이 끝난 100m 에는 서지 않는다
+        self.assertEqual(sum(o.Type != 0 for b in blocks for v in b.RailFreeObj.values() for o in v), 4)
         for block in blocks[:12]:
             started = 1 in block.Rails and block.Rails[1].RailStarted
             self.assertEqual(1 in block.RailDike and block.RailDike[1].exists, started)
-            self.assertEqual(1 in block.RailPole and block.RailPole[1].Exists, started)
 
     def test_reused_rail_number(self):
         """하선이 끝나고 같은 자리에서 다른 번호로 이어져도 따라간다"""

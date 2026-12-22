@@ -33,13 +33,18 @@ def _pause_gc(method):
 class RouteLoader:
     """One route per instance. Call close() after loading/exporting."""
 
-    def __init__(self, path: str, *, encoding=None, reverse=False, preview_only=False):
-        """reverse: export() 때 역방향 루트 CSV 도 만든다. preview_only: 구조물 없이 선형만 읽는다."""
+    def __init__(self, path: str, *, encoding=None, reverse=False, preview_only=False,
+                 reverse_path=None):
+        """reverse: export() 때 역방향 루트 CSV 도 만든다. preview_only: 구조물 없이 선형만 읽는다.
+        reverse_path: 역방향 열차가 달릴 선로. 'route', '측점:레일,...' 또는 파일 이름"""
+        reverse = bool(reverse or reverse_path)
         if reverse and preview_only:
             raise ValueError("역방향 루트 생성은 미리보기 모드와 함께 사용할 수 없습니다.")
         self.path = os.path.abspath(os.path.expanduser(os.fspath(path)))
         self.requested_encoding = encoding
         self.reverse = reverse
+        self.reverse_path = reverse_path
+        self.reverse_warnings: list[str] = []
         self.preview_only = preview_only
         self.encoding = None
         self.object_path = ""
@@ -147,8 +152,9 @@ class RouteLoader:
                 return False, "데이터 추출 실패"
             if self.reverse:
                 from Plugins.RouteCsvRw.reverseclass.reverseroute import RouteReverser
-                RouteReverser(route_data, self.current_route, self.object_path).save(
-                    os.path.join(output_dir, "route_reversed.csv"))
+                reverser = RouteReverser(route_data, self.current_route, self.object_path, self.reverse_path)
+                reverser.save(os.path.join(output_dir, "route_reversed.csv"))
+                self.reverse_warnings = reverser.warnings
             return True, None
         except Exception as ex:
             logger.exception("데이터 추출 오류")

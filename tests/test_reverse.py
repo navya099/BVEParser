@@ -128,12 +128,17 @@ class ReverseRoundTrip(unittest.TestCase):
         for key in (0, 1, 2):
             a, b = self.points(forward, key), self.points(twice, key)
             for station in (s for s in a if s < 500):
-                self.assertSamePoint(a[station], b[station])
+                # 옆 레일은 꺾임(.Turn)에서 재는 방향이 달라져 1cm 남짓 차이가 난다
+                self.assertSamePoint(a[station], b[station], 1e-4 if key == 0 else 0.02)
         def view(loader):
-            return sorted((s.starting_distance, s.category, s.rail_key, Path(s.object_name).name,
+            # 전주는 역방향에서 자유 오브젝트로 적힌다
+            return sorted((s.starting_distance, s.category.replace('pole', 'freeobj'), s.rail_key, Path(s.object_name).name,
                            round(s.x, 3) + 0.0, round(s.y, 3) + 0.0, round(s.z, 3) + 0.0)
                           for s in self.structures(loader) if s.starting_distance <= 500)
-        self.assertEqual(view(forward), view(twice))
+        a, b = view(forward), view(twice)
+        self.assertEqual([item[:4] for item in a], [item[:4] for item in b])
+        for x, y in zip(a, b):
+            self.assertSamePoint(x[4:], y[4:], 0.02)
         a, b = forward.current_route.route_data.Blocks, twice.current_route.route_data.Blocks
         for i in range(20):
             for name in ('Pitch', 'Turn'):
@@ -145,9 +150,9 @@ class ReverseRoundTrip(unittest.TestCase):
         forward = self.load('f', HEADER + FULL)
         backward = self.reverse(forward, 'r')
         a, b = self.structures(forward), self.structures(backward)
-        self.assertEqual(Counter(s.category for s in a), Counter(s.category for s in b))
+        self.assertEqual(*(Counter(s.category.replace('pole', 'freeobj') for s in items) for items in (a, b)))
         poles = [sorted((round(s.x, 3) + 0.0, round(s.y, 3) + 0.0) for s in items
-                        if s.category == 'pole' and 'p0' in s.object_name) for items in (a, b)]
+                        if 'p0' in s.object_name) for items in (a, b)]
         self.assertEqual(*poles)
 
     def test_limits_keep_their_section(self):
@@ -177,13 +182,19 @@ class ReverseRoundTrip(unittest.TestCase):
         backward = self.reverse(forward, 'r')
         self.assertMirrored(forward, backward, 125)
         obj = [o for b in backward.current_route.route_data.Blocks for os in b.RailFreeObj.values() for o in os]
-        self.assertEqual([o.TrackPosition for o in obj], [65])
+        # 곡선에서는 양쪽 접선 방향이 달라 월드 좌표를 지키려면 측점이 조금 달라진다
+        self.assertEqual(len(obj), 1)
+        self.assertAlmostEqual(obj[0].TrackPosition, 65, delta=0.2)
 
     def test_block_length_and_late_start(self):
         text = 'With Options\n.BlockLength 20\n' + HEADER + '100,.Curve 300;50\n200,.Pitch 12\n300,.Curve 0\n'
         forward = self.load('f', text)
         backward = self.reverse(forward, 'r')
         self.assertEqual(len(self.assertMirrored(forward, backward, 300)), 11)
+
+    def test_object_visibility(self):
+        backward = self.reverse(self.load('f', HEADER + '100,.Pitch 0\n'), 'r')
+        self.assertEqual(backward.current_route.AccurateObjectDisposal, 1)
 
     def test_signed_cant(self):
         text = 'With Options\n.CantBehavior 1\n' + HEADER + '0,.Curve 300;-50\n100,.Curve 0;20\n200,.Curve -400;30\n300,.Pitch 0\n'
@@ -194,13 +205,14 @@ class ReverseRoundTrip(unittest.TestCase):
             self.assertAlmostEqual(a[i].CurrentTrackState.CurveCant, -b[11 - i].CurrentTrackState.CurveCant)
 
     def test_pole_interval_out_of_phase(self):
-        forward = self.load('f', HEADER + '0,.Pole 0;0;0;50;0\n125,.Pitch 0\n')
+        forward = self.load('f', HEADER + '0,.Pole 0;0;1;50;0\n125,.Pitch 0\n')
         backward = self.reverse(forward, 'r')
         def stations(loader):
             return sorted(s.starting_distance for s in self.structures(loader)
-                          if s.category == 'pole' and s.starting_distance <= 125)
+                          if s.category in ('pole', 'freeobj') and s.starting_distance <= 125)
         self.assertEqual(stations(forward), [0, 50, 100])
         self.assertEqual(stations(backward), [25, 75, 125])
+        self.assertNotIn('.Pole', (self.routes / 'r.csv').read_text(encoding='utf-8-sig'))
 
     def test_forward_data_is_untouched(self):
         forward = self.load('f', HEADER + FULL)

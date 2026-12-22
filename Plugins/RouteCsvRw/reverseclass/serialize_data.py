@@ -18,7 +18,9 @@ class SerializeRouteData:
 
     @staticmethod
     def header_lines(ctx: ReverseContext, object_path: str = '') -> list[str]:
-        lines = ['With Options', f'.BlockLength {number(ctx.interval)}']
+        # 역방향의 오브젝트는 180도 돌아 측점 뒤쪽으로 뻗는다. 기본값(0)은 측점만 보고 지우므로
+        # 아직 보이는 오브젝트가 사라질 수 있어, 실제 크기로 판단하는 1 을 쓴다.
+        lines = ['With Options', f'.BlockLength {number(ctx.interval)}', '.ObjectVisibility 1']
         if ctx.data.SignedCant:
             lines.append('.CantBehavior 1')
         x, y, z, degrees = SerializeRouteData._start_point(ctx)
@@ -30,9 +32,6 @@ class SerializeRouteData:
         for attribute, command in _STRUCTURES.items():
             for index, obj in (getattr(structure, attribute, None) or {}).items():
                 SerializeRouteData._add_object(lines, f'.{command}({index})', obj, object_path)
-        for mode, poles in (structure.Poles or {}).items():
-            for index, obj in poles.items():
-                SerializeRouteData._add_object(lines, f'.Pole({mode};{index})', obj, object_path)
         lines.append('With Texture')
         for index, obj in (ctx.data.Backgrounds or {}).items():
             SerializeRouteData._add_object(lines, f'.Background({index})', obj, object_path)

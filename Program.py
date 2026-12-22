@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import filedialog, ttk, messagebox
 from loggermodule import logger
 from LoadingR import Loading
 
@@ -8,7 +8,7 @@ class Program(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BVE Parser for Python")
-        self.geometry("500x335")
+        self.geometry("500x365")
         self.loading = None
         self.dxf_detail = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(self, text="상세 평면 및 종단 DXF 추가 출력 (R5)",
@@ -17,6 +17,13 @@ class Program(tk.Tk):
         self.reverse_button = ttk.Checkbutton(self, text="역방향 루트 생성 (route_reversed.csv)",
                                               variable=self.reverse, command=self._sync_modes)
         self.reverse_button.pack(pady=3)
+        self.reverse_path = tk.StringVar(self)
+        path_row = ttk.Frame(self)
+        path_row.pack(pady=3)
+        ttk.Label(path_row, text="역방향 주행 선로 (비우면 0번):").pack(side="left")
+        self.reverse_path_entry = ttk.Entry(path_row, textvariable=self.reverse_path, width=22, state="disabled")
+        self.reverse_path_entry.pack(side="left")
+        ttk.Button(path_row, text="파일", width=5, command=self._choose_path_file).pack(side="left")
         self.preview_only = tk.BooleanVar(self, value=False)
         self.preview_button = ttk.Checkbutton(self, text="미리보기 전용 (선형만)",
                                               variable=self.preview_only, command=self._sync_modes)
@@ -45,12 +52,23 @@ class Program(tk.Tk):
         self.preview_button.config(state="disabled" if self.reverse.get() else "normal")
         self.reverse_button.config(state="disabled" if self.preview_only.get() else "normal")
 
+        self.reverse_path_entry.config(state="normal" if self.reverse.get() else "disabled")
+
+    def _choose_path_file(self):
+        name = filedialog.askopenfilename(parent=self, title="주행 선로 파일 선택",
+                                          filetypes=[("텍스트", "*.txt *.csv"), ("All files", "*.*")])
+        if name:
+            self.reverse.set(True)
+            self.reverse_path.set(name)
+            self._sync_modes()
+
     def file_open(self):
         if self.loading is not None and self.loading.busy:
             return
         self.loading = Loading(self.progress, self.status, self.new_task_button,
                                dxf_detail=self.dxf_detail.get(),
-                               reverse=self.reverse.get(), preview_only=self.preview_only.get(),
+                               reverse=self.reverse.get(), reverse_path=self.reverse_path.get().strip() or None,
+                               preview_only=self.preview_only.get(),
                                encoding=None if self.encoding.get() == "자동 감지" else self.encoding.get())
         self.loading.run()
 

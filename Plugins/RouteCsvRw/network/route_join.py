@@ -151,6 +151,8 @@ def _crop(data, route, piece: Piece, last: bool):
     if start > end:
         raise JoinError(f'{name}: ' + (f'역방향은 달리는 순서대로 큰 측점을 먼저 적으세요. ({start:g};{end:g})' if piece.reverse else
                                        f'시작 {start:g} 이 끝 {end:g} 보다 큽니다. 거꾸로 달리려면 다섯째 칸에 "역방향" 을 적으세요.'))
+    if start == end:
+        raise JoinError(f'{name}: 시작과 끝 측점이 {start:g} 으로 같습니다. 노선의 처음이나 끝까지 쓰려면 그 칸을 비워 두세요.')
     if not low <= start < end <= math.ceil(high / L - 0.001) * L:
         raise JoinError(f'{name}: 구간 {start:g}~{end:g} 이 노선 범위 {low:g}~{high:g} 를 벗어나 있습니다.')
     a, b = int(start / L + 0.5), int(end / L + 0.5)

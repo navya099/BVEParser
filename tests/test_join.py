@@ -211,6 +211,7 @@ class Join(unittest.TestCase):
         self.join('a.csv;0;가', 'a.csv', fails='2행')
         self.join('a.csv;0;999999', 'a.csv', fails='벗어나')
         self.join('a.csv;0;700;0:77', 'a.csv', fails='77')
+        self.join('a.csv;;0;700:0', 'a.csv', fails='시작과 끝 측점이 0 으로 같습니다')
         self.join('a.csv;700;0;', 'a.csv', fails='"역방향" 을 적으세요')
         self.join('a.csv;0;700;;역방향', 'a.csv', fails='큰 측점을 먼저')
         self.join('a.csv;0;700;;거꾸로', 'a.csv', fails='다섯째 칸')

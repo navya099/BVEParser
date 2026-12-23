@@ -10,13 +10,11 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from JoinMap import COLORS, JoinMap
-from Plugins.RouteCsvRw.network.join_project import JoinProject, Sketch, write_join_file
+from Plugins.RouteCsvRw.network.join_project import SURE, JoinProject, Sketch, write_join_file
 from Plugins.RouteCsvRw.network.route_join import StationEdit, read_join_file
 from RouteLoader import join_routes
 
 logger = logging.getLogger(__name__)
-
-_SURE = 2.0  # 후보의 점수가 이보다 낮으면 우연히 맞았을 수 있다
 
 
 class JoinWindow(tk.Toplevel):
@@ -95,7 +93,10 @@ class JoinWindow(tk.Toplevel):
         self._button(row, "빼기", self.remove_route, width=5).pack(side="left", padx=2)
         self._button(row, "위로", lambda: self.move_route(-1), width=5).pack(side="left")
         self._button(row, "아래로", lambda: self.move_route(1), width=6).pack(side="left", padx=2)
-        self._button(row, "방향 뒤집기", self.turn).pack(side="right")
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(4, 0))
+        self._button(row, "선택한 노선만 뒤집기", self.turn_one).pack(side="left")
+        self._button(row, "전체 방향 뒤집기", self.turn).pack(side="left", padx=2)
 
     def _build_joint(self, parent):
         box = ttk.LabelFrame(parent, text="2. 접속점", padding=4)
@@ -233,10 +234,11 @@ class JoinWindow(tk.Toplevel):
         if link is None:
             return
         for k, joint in enumerate(link.choices or ()):
-            tags = () if joint.score >= _SURE else ("weak",)
+            note = ("지나온 쪽" if not self.project.in_order(self.link_index(), joint) else
+                    self._near(joint) if joint.score >= SURE else "불확실")
+            tags = () if joint.score >= SURE and note != "지나온 쪽" else ("weak",)
             self.choice_list.insert("", "end", str(k), text=f"{joint.a:g}", tags=tags, values=(
-                f"{joint.b:g}" + (" (반대)" if joint.opposite else ""), f"{joint.matched} / {joint.total}",
-                self._near(joint) if joint.score >= _SURE else "불확실"))
+                f"{joint.b:g}" + (" (반대)" if joint.opposite else ""), f"{joint.matched} / {joint.total}", note))
             if joint is link.picked:
                 self.choice_list.selection_set(str(k))
         if link.joint:
@@ -328,8 +330,7 @@ class JoinWindow(tk.Toplevel):
             for index in wanted:
                 link = self.project.links[index]
                 if link.joint is None:
-                    if link.choices and link.choices[0].score >= _SURE:
-                        self.project.pick(index, link.choices[0])
+                    if self.project.pick_best(index):
                         look = index if look is None else look
                     else:
                         doubtful.append(index + 1)
@@ -359,6 +360,18 @@ class JoinWindow(tk.Toplevel):
         self.route_list.focus(str(index + step))
         self.refresh(fit=True)
         self._search_missing()
+
+    def turn_one(self):
+        index = self._selected_route()
+        if index is None:
+            self.say("뒤집을 노선을 목록에서 고르세요.", bad=True)
+            return
+        self.project.turn_one(index)
+        missing = [k for k in (index - 1, index) if 0 <= k < len(self.project.links) and self.project.links[k].joint is None]
+        self.refresh(fit=True, look=missing[0] if missing else None)
+        if missing:
+            messagebox.showinfo("방향 뒤집기", f"이 방향으로 이어지는 확실한 자리를 접속점 {missing[0] + 1} 에서 찾지 못했습니다.\n"
+                                "목록에서 고르거나 만나는 측점을 직접 적어 주세요.\n되돌리려면 한 번 더 뒤집으세요.", parent=self)
 
     def turn(self):
         if self.project.legs:

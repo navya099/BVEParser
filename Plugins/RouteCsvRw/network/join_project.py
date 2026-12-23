@@ -6,6 +6,7 @@
 import copy
 import math
 import os
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -17,6 +18,7 @@ from Plugins.RouteCsvRw.network.rail_network import PathError, PathSegment, Rail
 from Plugins.RouteCsvRw.network.route_join import JoinError, Piece
 
 
+SURE = 2.0  # 후보의 점수가 이보다 낮으면 우연히 맞았을 수 있다
 # m. 후보의 자리가 마땅치 않을 때 접속점을 옮겨 볼 거리
 _SLIDES = [d for d in range(-600, 601, 25)]
 
@@ -100,6 +102,11 @@ class Link:
     joint: Joint = None
     pair: tuple = None  # (앞 레일, 뒤 레일)
     picked: Joint = None  # joint 를 정할 때 고른 후보
+    turned: bool = False  # joint 가 없을 때 두 노선의 측점이 서로 반대로 늘어난다고 볼지
+
+    @property
+    def opposite(self):
+        return self.joint.opposite if self.joint else self.turned
 
 
 class JoinProject:
@@ -144,7 +151,7 @@ class JoinProject:
 
     def reverse(self, index: int) -> bool:
         """이 노선을 측점이 줄어드는 쪽으로 달리는가"""
-        flips = sum(1 for link in self.links[:index] if link.joint and link.joint.opposite)
+        flips = sum(1 for link in self.links[:index] if link.opposite)
         return bool(self.first_reverse) ^ bool(flips % 2)
 
     # ---- 접속점 ----
@@ -152,7 +159,7 @@ class JoinProject:
         """index 번째 접속점의 후보. 오래 걸리므로 결과를 기억한다."""
         a, b = self.legs[index].sketch, self.legs[index + 1].sketch
         if (a.file, b.file) not in self._found:
-            self._found[a.file, b.file] = find_joints(a.sections, b.sections)
+            self._found[a.file, b.file] = find_joints(a.sections, b.sections, hints=_same_stations(a, b))
         self.links[index].choices = self._found[a.file, b.file]
         return self.links[index].choices
 
@@ -214,6 +221,34 @@ class JoinProject:
     def turn(self):
         """모든 노선을 반대 방향으로 달린다."""
         self.first_reverse, self.direction_fixed = not self.first_reverse, True
+
+    def turn_one(self, index: int):
+        """이 노선만 반대 방향으로 달린다. 이웃 노선과의 접속점은 방향이 맞는 후보로 다시 고르고, 없으면 비워 둔다."""
+        if index == 0:
+            self.first_reverse = not self.first_reverse
+        self.direction_fixed = True
+        around = [k for k in (index - 1, index) if 0 <= k < len(self.links)]
+        for k in around:
+            self.links[k] = Link(self.links[k].choices, turned=not self.links[k].opposite)
+        for k in around:
+            self.pick_best(k)
+
+    def in_order(self, index: int, joint: Joint) -> bool:
+        """앞에서 정한 접속점을 지난 뒤에 만나는 자리인가"""
+        if not index or self.links[index - 1].joint is None:
+            return True
+        start, _ = self.span(index)
+        return joint.a != start and (joint.a < start) == self.reverse(index)
+
+    def pick_best(self, index: int) -> bool:
+        """확실한 후보 중에서 순서와 정해 둔 방향에 맞는 첫째로 정한다."""
+        link = self.links[index]
+        for joint in link.choices or ():
+            if joint.score >= SURE and self.in_order(index, joint) and (
+                    not self.direction_fixed or joint.opposite == link.opposite):
+                self.pick(index, joint)
+                return True
+        return False
 
     def _guess_direction(self):
         """짧은 토막만 달리게 되는 노선이 없는 쪽으로 방향을 정한다."""
@@ -392,6 +427,19 @@ class JoinProject:
         return segments[0 if position == min(start, end) else -1].rail
 
 
+def _same_stations(a: Sketch, b: Sketch) -> list[tuple]:
+    """이름이 같은 역의 (앞 노선 정차 측점, 뒤 노선 정차 측점)"""
+    def plain(name):
+        name = re.sub(r'\(.*?\)|\s', '', name)
+        return re.sub(r'(신호소|신호장|역)$', '', name) or name
+
+    places = {}
+    for station in b.stations:
+        places.setdefault(plain(station.name), []).append(station.stop)
+    return [(station.stop, stop) for station in a.stations for stop in places.get(plain(station.name), ())
+            if a.low <= station.stop <= a.high and b.low <= stop <= b.high]
+
+
 def _flipped(link) -> Link:
     """두 노선의 순서를 바꾼 접속점"""
     if link is None:
@@ -403,7 +451,7 @@ def _flipped(link) -> Link:
 
     choices = link.choices and [flip(joint) for joint in link.choices]
     picked = next((new for new, old in zip(choices or (), link.choices or ()) if old is link.picked), None)
-    return Link(choices, link.joint and flip(link.joint), link.pair and link.pair[::-1], picked)
+    return Link(choices, link.joint and flip(link.joint), link.pair and link.pair[::-1], picked, link.turned)
 
 
 def write_join_file(pieces: list[Piece], path: str):

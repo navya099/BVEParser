@@ -118,6 +118,36 @@ class JoinWindowTest(unittest.TestCase):
         project.choose(0, project.at(0, 3300, 1300, False))
         self.assertEqual(project.cut_stations(0), [])
 
+    def test_station_name_finds_rough_copy(self):
+        """따로 그려 간격이 수십 cm 다른 루트도 같은 이름의 역 둘레에서 찾는다."""
+        rough = lambda rail, p: None if real(rail, p) is None else real(rail, p) + 0.12 * rail * math.sin(p / 90)
+        real = yard
+        project = JoinProject()
+        project.add(self.sketch('a', route(0, 4000, [('나', 3000, 3200, True)])))
+        with mock.patch.object(sys.modules[__name__], 'yard', rough):
+            project.add(self.sketch('b', route(2000, 6000, [('나신호소', 1000, 1200, False)])))
+        best = project.search(0)[0]
+        self.assertFalse(best.opposite)
+        self.assertAlmostEqual(best.a - best.b, 2000, delta=STEP)
+        self.assertTrue(project.pick_best(0))
+
+    def test_turn_one_and_order(self):
+        project = self.project()
+        project.search(0)
+        self.assertTrue(project.pick_best(0))
+        project.turn_one(1)
+        self.assertEqual([project.reverse(0), project.reverse(1)], [False, True])
+        self.assertTrue(project.links[0].joint is None or project.links[0].joint.opposite)
+        project.turn_one(1)
+        self.assertEqual([project.reverse(0), project.reverse(1)], [False, False])
+        self.assertAlmostEqual(project.links[0].joint.a - project.links[0].joint.b, 2000, delta=STEP)
+        # 이미 지나온 쪽에서는 잇지 않는다
+        project.add(project.legs[0].sketch)
+        start = project.links[0].joint.b
+        behind = project.at(1, start - 100, start + 1900, False)
+        ahead = project.at(1, start + 100, start + 2100, False)
+        self.assertEqual([project.in_order(1, joint) for joint in (behind, ahead)], [False, True])
+
     def test_join_file_round_trip(self):
         project = self.project()
         project.pick(0, project.search(0)[0])

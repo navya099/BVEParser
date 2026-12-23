@@ -13,7 +13,10 @@ _REACH = 60.0  # m. 지문에 넣을 옆 선로까지의 거리
 _NEIGHBOURS = 3  # 기준 선로의 양쪽에서 지문에 넣을 선로 수
 _BIN = 0.3  # m. 간격을 묶는 단위
 _SAME = 0.2  # m. 같은 선로로 보는 간격 차이
+_SAME_LOOSE = 0.4  # m. 같은 자리로 짐작되는 곳에서 허용하는 간격 차이
 _SAME_HEIGHT = 0.5  # m
+_HINT_REACH, _HINT_WINDOW = 20, 40  # 블록. 같은 이름의 역 둘레에서 측점을 밀어 볼 거리와 맞춰 볼 거리
+_HINT_MATCH = 0.35  # 그 둘레에서 맞아야 하는 선로의 비율
 _COMMON = 30000  # 이보다 흔한 지문 쌍은 자리를 가려내지 못한다
 _LAGS, _NODES = 30, 24  # 자세히 비교할 측점 차이와, 그마다의 노드 수
 _REFINE = 6  # 블록. 앞뒤로 다시 맞춰 볼 범위
@@ -94,9 +97,15 @@ class Sections:
         return np.array(nodes, int), np.array(first), np.array(second)
 
 
-def find_joints(a: Sections, b: Sections, limit: int = 8) -> list[Joint]:
-    """같은 자리의 후보를 그럴듯한 순서로"""
+def find_joints(a: Sections, b: Sections, limit: int = 8, hints=()) -> list[Joint]:
+    """같은 자리의 후보를 그럴듯한 순서로
+
+    hints: 같은 역으로 보이는 (앞 루트의 측점, 뒤 루트의 측점)"""
     found = []
+    for hint in hints:
+        # 승강장은 뒤집어도 비슷하게 맞으므로 더 잘 맞는 방향만 남긴다
+        both = [joint for sign in (1, -1) for joint in _near_hint(a, b, sign, *hint)]
+        found += sorted(both, key=lambda joint: -joint.score)[:1]
     for sign in (1, -1):
         for lag, nodes in _lags(a, b, sign):
             found += _on_lag(a, b, sign, lag, nodes)
@@ -115,11 +124,38 @@ def joint_at(a: Sections, b: Sections, position_a: float, position_b: float, opp
     """지정한 두 측점을 같은 자리로 보았을 때의 접속점"""
     sign = -1 if opposite else 1
     i, j = a.network.node(position_a), b.network.node(position_b)
-    fit = _fit(a.nodes[i], b.nodes[j], sign, least=2)
+    fit = _fit(a.nodes[i], b.nodes[j], sign, least=2, same=_SAME_LOOSE)
     if fit is None:
         return Joint(position_a, position_b, opposite, ((0, 0),), 1, min(len(a.nodes[i][0]), len(b.nodes[j][0])), 0.0, 0.0)
     rails, matched, total, error, score = fit
     return Joint(position_a, position_b, opposite, rails, matched, total, error, score)
+
+
+def _near_hint(a, b, sign, position_a, position_b) -> list[Joint]:
+    """같은 이름의 역 둘레 전체가 가장 잘 맞는 측점 차이의 접속점 (없으면 빈 목록)
+
+    손으로 따로 그린 루트는 간격이 수십 cm 씩 달라 단면 하나로는 알 수 없지만, 둘레를 함께 보면 드러난다."""
+    center = a.network.node(position_a)
+    base = b.network.node(position_b) - sign * center
+    nodes = range(max(0, center - _HINT_WINDOW), min(len(a.nodes), center + _HINT_WINDOW + 1))
+
+    def fits(lag, step):
+        return [(i, _fit(a.nodes[i], b.nodes[sign * i + lag], sign, same=_SAME_LOOSE)) for i in nodes[::step]
+                if 0 <= sign * i + lag < len(b.nodes) and min(len(a.nodes[i][0]), len(b.nodes[sign * i + lag][0])) >= 3]
+
+    def ratio(found):
+        return sum(fit[1] / fit[2] for _, fit in found if fit) / len(found) if len(found) >= 6 else 0.0
+
+    lags = range(base - _HINT_REACH, base + _HINT_REACH + 1)
+    rough = sorted(lags, key=lambda lag: -ratio(fits(lag, 4)))[:4]
+    close = {lag: fits(lag, 1) for lag in rough}
+    lag = max(rough, key=lambda lag: ratio(close[lag]))
+    good = [(i, fit) for i, fit in close[lag] if fit]
+    if ratio(close[lag]) < _HINT_MATCH or not good:
+        return []
+    i, (rails, matched, total, error, _) = max(good, key=lambda item: item[1][-1])
+    return [Joint(a.network.position(i), b.network.position(sign * i + lag), sign < 0, rails, matched, total, error,
+                  10.0 * ratio(close[lag]))]
 
 
 def _lags(a, b, sign):
@@ -232,23 +268,23 @@ def _support(a, b, sign, lag, i, rails):
     return sections * (0.2 + 0.8 * float(np.mean(alike)) ** 2)
 
 
-def _fit(section_a, section_b, sign, least=3):
+def _fit(section_a, section_b, sign, least=3, same=_SAME):
     """두 단면을 옆으로 밀어 가장 많은 선로가 겹치게 한다."""
     (p, rails_a), (q, rails_b) = section_a, section_b
     qx = q[:, 0] * sign
     best = None
     # 옆으로 미는 거리: 두 단면의 선로 쌍이 가장 많이 몰리는 값 몇 개만 본다
     apart = np.sort((p[:, 0][:, None] - qx[None, :]).ravel())
-    crowd = np.searchsorted(apart, apart + _SAME, side='right') - np.arange(len(apart))
+    crowd = np.searchsorted(apart, apart + same, side='right') - np.arange(len(apart))
     for start in np.argsort(-crowd, kind='stable')[:4]:
         shift = float(np.median(apart[start:start + crowd[start]]))
         dx = np.abs(p[:, 0][:, None] - (qx + shift)[None, :])
         rise = p[:, 1][:, None] - q[:, 1][None, :]
-        level = float(np.median(rise[dx <= _SAME])) if (dx <= _SAME).any() else 0.0
+        level = float(np.median(rise[dx <= same])) if (dx <= same).any() else 0.0
         near = np.where(np.abs(rise - level) <= _SAME_HEIGHT, dx, np.inf)
         pick = near.argmin(axis=1)
         error = near[np.arange(len(p)), pick]
-        hits = [h for h in np.flatnonzero(error <= _SAME) if near[:, pick[h]].argmin() == h]
+        hits = [h for h in np.flatnonzero(error <= same) if near[:, pick[h]].argmin() == h]
         if len(hits) >= least and (best is None or (len(hits), -error[hits].mean()) > best[:2]):
             best = (len(hits), -float(error[hits].mean()), hits, pick)
     if best is None:

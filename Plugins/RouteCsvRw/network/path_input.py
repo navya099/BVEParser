@@ -27,12 +27,7 @@ def resolve_path(source: str, data, network: RailNetwork) -> list[PathSegment]:
     if os.path.isfile(text):
         points, switches = _read_file(text)
     else:
-        points, switches = {}, []
-        for item in filter(None, (part.strip() for part in text.split(','))):
-            match = _POINT.fullmatch(item)
-            if not match or ':' not in item:
-                raise PathError(f'경로를 읽을 수 없습니다: {item!r}. 파일 이름이거나 "측점:레일" 이어야 합니다.')
-            _add_point(points, match)
+        points, switches = read_points(text), []
     if points and switches:
         raise PathError('한 파일에 "측점,레일" 과 .Switch 를 함께 쓸 수 없습니다.')
     if switches:
@@ -40,6 +35,23 @@ def resolve_path(source: str, data, network: RailNetwork) -> list[PathSegment]:
     if not points:
         raise PathError('경로가 비어 있습니다.')
     return network.find_path(points)
+
+
+def read_points(source: str):
+    """{측점: 레일}. .Switch 처럼 이 형식으로 바꿀 수 없으면 None"""
+    text = source.strip()
+    if text.casefold() == 'route':
+        return None
+    if os.path.isfile(text):
+        points, switches = _read_file(text)
+        return None if switches else points
+    points = {}
+    for item in filter(None, (part.strip() for part in text.split(','))):
+        match = _POINT.fullmatch(item)
+        if not match or ':' not in item:
+            raise PathError(f'경로를 읽을 수 없습니다: {item!r}. 파일 이름이거나 "측점:레일" 이어야 합니다.')
+        _add_point(points, match)
+    return points
 
 
 def _add_point(points, match):

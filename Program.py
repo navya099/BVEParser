@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk, messagebox
 from loggermodule import logger
 from LoadingR import Loading
+from JoinWindow import JoinWindow
 
 
 class Program(tk.Tk):
@@ -43,8 +44,13 @@ class Program(tk.Tk):
                              "utf-16", "utf-16-le", "utf-16-be", "utf-32", "cp1252", "euc_jp")).pack(side="left")
         self.new_task_button = tk.Button(self, text="파일 열기", command=self.file_open)
         self.new_task_button.pack(pady=10)
-        self.join_button = tk.Button(self, text="루트 결합 (결합 파일 열기)", command=self.join_open)
-        self.join_button.pack(pady=2)
+        self.join_window = None
+        join_row = ttk.Frame(self)
+        join_row.pack(pady=2)
+        self.join_window_button = tk.Button(join_row, text="루트 결합 창", command=self.join_window_open)
+        self.join_window_button.pack(side="left", padx=3)
+        self.join_button = tk.Button(join_row, text="결합 파일로 바로 결합", command=self.join_open)
+        self.join_button.pack(side="left", padx=3)
         self.exit_button = tk.Button(self, text="종료", command=self.close_application)
         self.exit_button.pack(pady=10)
         self.progress = ttk.Progressbar(self, orient="horizontal", length=400,
@@ -96,7 +102,15 @@ class Program(tk.Tk):
                                encoding=None if self.encoding.get() == "자동 감지" else self.encoding.get())
         self.loading.run()
 
+    def join_window_open(self):
+        if self.join_window is not None and self.join_window.winfo_exists():
+            self.join_window.lift()
+            return
+        self.join_window = JoinWindow(self, None if self.encoding.get() == "자동 감지" else self.encoding.get())
+
     def close_application(self):
+        if self.join_window is not None and self.join_window.winfo_exists() and not self.join_window.close():
+            return
         if self.loading is not None and self.loading.busy:
             messagebox.showinfo("작업 진행 중", "작업이 끝난 뒤 종료해 주세요.", parent=self)
             return

@@ -3,7 +3,9 @@ import math
 import sys
 import time
 import tkinter as tk
+from tkinter import ttk
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -12,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_reroute
 from RouteLoader import join_routes
 from Plugins.RouteCsvRw.network.join_project import JoinProject, Sketch, write_join_file
-from Plugins.RouteCsvRw.network.route_join import JoinError, StationEdit, read_join_file
+from Plugins.RouteCsvRw.network.route_join import NO_TIME, JoinError, StationEdit, read_join_file
 
 STEP = 25
 
@@ -153,7 +155,7 @@ class JoinWindowTest(unittest.TestCase):
         project.pick(0, project.search(0)[0])
         project.legs[0].start = 50.0
         station = project.stations(1)[-1]
-        project.legs[1].edits[station.name] = StationEdit(0, station.name, '라', None, True)
+        project.legs[1].edits[station.name] = StationEdit(0, station.name, '라', None, True, 'R', NO_TIME, 32405.0, 40.0)
         pieces = project.pieces()
         file = self.routes / 'saved.txt'
         write_join_file(pieces, str(file))
@@ -162,8 +164,7 @@ class JoinWindowTest(unittest.TestCase):
         again = JoinProject.load(read, lambda name: sketches[str(Path(name).resolve())]).pieces()
         for a, b in zip(pieces, again):
             self.assertEqual((a.start, a.end or 0, a.path, a.reverse), (b.start, b.end or 0, b.path, b.reverse))
-            self.assertEqual([(e.name, e.new_name, e.calls) for e in a.stations],
-                             [(e.name, e.new_name, e.calls) for e in b.stations])
+            self.assertEqual([replace(e, line=0) for e in a.stations], [replace(e, line=0) for e in b.stations])
         for source, folder in ((str(file), 'x'), (pieces, 'y')):
             ok, error, _ = join_routes(source, self.base / folder)
             self.assertTrue(ok, error)
@@ -229,6 +230,35 @@ class JoinWindowTest(unittest.TestCase):
             window.station_list.selection_set(key)
             window._toggle_station()
             self.assertEqual(project.legs[0].edits['가'].calls, False)
+            window._toggle_station()
+            self.assertEqual(project.legs[0].edits, {})
+
+            def fill(**values):
+                for name, value in values.items():
+                    field = window.fields[name]
+                    if isinstance(field, ttk.Combobox):
+                        field.set(value)
+                    else:
+                        field.delete(0, 'end')
+                        field.insert(0, value)
+                window._apply_form()
+
+            fill(doors='왼쪽', arrival='08:30', departure='08.3100', stay='40')
+            self.assertEqual(project.legs[0].edits['가'], StationEdit(0, '가', '', None, None, 'L', 30600.0, 30660.0, 40.0))
+            self.assertEqual(window.fields['departure'].get(), '08:31:00')
+            errors = box.showerror.call_count
+            for values in ({'departure': '08:00'}, {'arrival': '여덟 시'}, {'stay': '1'}, {'stop': '999999'}):
+                window._fill_form()
+                fill(**values)
+                errors += 1
+                self.assertEqual(box.showerror.call_count, errors, values)
+            self.assertEqual(project.legs[0].edits['가'].departure, 30660.0)
+            window._fill_form()
+            fill(calls='통과')  # 도착 시각은 함께 지운다
+            self.assertEqual((project.legs[0].edits['가'].calls, project.legs[0].edits['가'].arrival), (False, None))
+            self.assertEqual(box.showerror.call_count, errors)
+            window._restore_station()
+            self.assertEqual(project.legs[0].edits, {})
             window.end_boxes[0].set('50')
             window._ends_changed()
             window.turn()

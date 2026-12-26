@@ -7,21 +7,26 @@ import os
 import queue
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from JoinMap import COLORS, JoinMap
 from Plugins.RouteCsvRw.network.join_project import SURE, JoinProject, Sketch, write_join_file
-from Plugins.RouteCsvRw.network.route_join import StationEdit, read_join_file
+from Plugins.RouteCsvRw.network.route_join import (
+    DOORS, NO_TIME, JoinError, StationEdit, read_join_file, read_stay, read_time, time_text)
 from RouteLoader import join_routes
 
 logger = logging.getLogger(__name__)
+
+
+def _door_name(value):
+    return next((name for name, door in DOORS.items() if door == value), "자동")
 
 
 class JoinWindow(tk.Toplevel):
     def __init__(self, parent, encoding=None):
         super().__init__(parent)
         self.title("루트 결합")
-        self.geometry("1180x760")
+        self.geometry("1240x760")
         self.minsize(960, 620)
         self.encoding = encoding
         self.project = JoinProject()
@@ -49,7 +54,7 @@ class JoinWindow(tk.Toplevel):
 
         panes = ttk.PanedWindow(self, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=6, pady=(6, 0))
-        left = ttk.Notebook(panes, width=430)
+        left = ttk.Notebook(panes, width=490)
         right = ttk.Frame(panes)
         panes.add(left, weight=0)
         panes.add(right, weight=1)
@@ -149,21 +154,49 @@ class JoinWindow(tk.Toplevel):
         box.columnconfigure(1, weight=1)
 
     def _build_stations(self, parent):
-        self.station_list = ttk.Treeview(parent, columns=("name", "calls", "stop"), selectmode="browse")
-        for column, text, width in (("#0", "노선", 130), ("name", "역", 120), ("calls", "정차", 60),
-                                    ("stop", "정차 측점", 80)):
+        form = ttk.LabelFrame(parent, text="고른 역 고치기", padding=4)
+        form.pack(side="bottom", fill="x", pady=(6, 0))
+        self.early = ttk.Label(parent, foreground="#c00000", text="")
+        self.early.pack(side="bottom", anchor="w")
+        ttk.Label(parent, foreground="#555555", text="회색은 통과역입니다. 두 번 누르면 정차와 통과가 바뀝니다.").pack(
+            side="bottom", anchor="w")
+        frame = ttk.Frame(parent)
+        frame.pack(fill="both", expand=True)
+        columns = (("#0", "역", 100), ("calls", "운행", 42), ("doors", "문", 54), ("arrival", "도착", 72),
+                   ("departure", "출발", 72), ("stay", "초", 38), ("stop", "정차 측점", 74))
+        self.station_list = ttk.Treeview(frame, columns=[c[0] for c in columns[1:]], selectmode="browse")
+        for column, text, width in columns:
             self.station_list.heading(column, text=text)
-            self.station_list.column(column, width=width, stretch=column == "name")
+            self.station_list.column(column, width=width, minwidth=width, stretch=column == "#0")
+        for index, color in enumerate(COLORS):
+            self.station_list.tag_configure(f"c{index}", foreground=color)
         self.station_list.tag_configure("pass", foreground="#888888")
+        self.station_list.tag_configure("early", background="#ffd9d9")
+        bar = ttk.Scrollbar(frame, command=self.station_list.yview)
+        self.station_list.config(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
         self.station_list.pack(fill="both", expand=True)
         self.station_list.bind("<Double-1>", lambda e: self._toggle_station())
-        row = ttk.Frame(parent)
-        row.pack(fill="x", pady=4)
-        self._button(row, "정차/통과 바꾸기", self._toggle_station).pack(side="left")
-        self._button(row, "이름", self._rename_station, width=6).pack(side="left", padx=2)
-        self._button(row, "정차 측점", self._move_stop, width=9).pack(side="left")
-        self._button(row, "원래대로", self._restore_station, width=9).pack(side="right")
-        ttk.Label(parent, foreground="#555555", text="역을 두 번 누르면 정차와 통과가 바뀝니다.").pack(anchor="w")
+        self.station_list.bind("<<TreeviewSelect>>", lambda e: self._fill_form())
+
+        self.fields = {}
+        for k, (name, text, choices) in enumerate((
+                ("name", "이름", None), ("stop", "정차 측점", None), ("calls", "운행", ("정차", "통과")),
+                ("doors", "열리는 문", tuple(DOORS)), ("arrival", "도착 시각", None), ("departure", "출발 시각", None),
+                ("stay", "정차 시간(초)", None))):
+            ttk.Label(form, text=text).grid(row=k // 2, column=k % 2 * 2, sticky="w", padx=(4, 2))
+            field = ttk.Entry(form, width=14) if choices is None else ttk.Combobox(form, width=12, values=choices,
+                                                                                  state="readonly")
+            field.grid(row=k // 2, column=k % 2 * 2 + 1, sticky="ew", pady=1)
+            field.bind("<Return>", lambda e: self._apply_form())
+            self.fields[name] = field
+        form.columnconfigure((1, 3), weight=1)
+        row = ttk.Frame(form)
+        row.grid(row=3, column=2, columnspan=2, sticky="e")
+        self._button(row, "적용", self._apply_form, width=6).pack(side="left", padx=2)
+        self._button(row, "원래대로", self._restore_station, width=9).pack(side="left")
+        ttk.Label(form, foreground="#555555", text="시각은 08:30:00 처럼 적습니다. 문은 달리는 방향 기준입니다.").grid(
+            row=4, column=0, columnspan=4, sticky="w", padx=4)
 
     # ---- 내용을 화면에 ----
     def refresh(self, fit=False, look=None):
@@ -271,21 +304,31 @@ class JoinWindow(tk.Toplevel):
                 entry.set("노선 끝에서" if value is None else f"{value:g}")
 
     def _show_stations(self):
-        selected = self.station_list.focus()
+        selected = next(iter(self.station_list.selection()), None)
         self.station_list.delete(*self.station_list.get_children())
+        clock, early = None, []
         for index, leg in enumerate(self.project.legs):
             for station in self.project.stations(index):
-                edit = leg.edits.get(station.name)
-                calls = station.calls if edit is None or edit.calls is None else edit.calls
-                name = station.name if edit is None or not edit.new_name else f"{edit.new_name} ({station.name})"
-                stop = station.stop if edit is None or edit.stop is None else edit.stop
                 key = f"{index}/{station.name}"
-                if not self.station_list.exists(key):
-                    self.station_list.insert("", "end", key, text=leg.sketch.title, tags=() if calls else ("pass",),
-                                             values=(name, "정차" if calls else "통과", f"{stop:g}"))
+                if self.station_list.exists(key):
+                    continue
+                shown = self.project.edited_station(index, station, self.paths[index])
+                tags = [f"c{index % len(COLORS)}" if shown.calls else "pass"]
+                times = [time for time in (shown.arrival, shown.departure) if time is not None]
+                if times:
+                    if clock is not None and times[0] < clock or times[-1] < times[0]:
+                        tags.append("early")
+                        early.append(shown.name)
+                    clock = times[-1]
+                self.station_list.insert("", "end", key, text=shown.name, tags=tags, values=(
+                    "정차" if shown.calls else "통과", _door_name(shown.doors) if shown.calls else "",
+                    *("" if time is None else time_text(time) for time in (shown.arrival, shown.departure)),
+                    f"{shown.stay:g}" if shown.calls else "", f"{shown.stop:g}"))
+        self.early.config(text=f"시각이 앞 역보다 이릅니다: {', '.join(early[:4])}{' 등' if len(early) > 4 else ''}" if early else "")
         if selected and self.station_list.exists(selected):
             self.station_list.selection_set(selected)
             self.station_list.focus(selected)
+        self._fill_form()
 
     # ---- 노선 ----
     def add_routes(self):
@@ -499,7 +542,7 @@ class JoinWindow(tk.Toplevel):
     def _keep(self, leg, station, edit):
         if edit.calls == station.calls:
             edit.calls = None
-        if edit.new_name or edit.stop is not None or edit.calls is not None:
+        if edit:
             leg.edits[station.name] = edit
         else:
             leg.edits.pop(station.name, None)
@@ -507,30 +550,73 @@ class JoinWindow(tk.Toplevel):
 
     def _toggle_station(self):
         found = self._station()
-        if found:
+        if found and not self.busy:
             leg, station, edit = found
             edit.calls = not (station.calls if edit.calls is None else edit.calls)
+            if not edit.calls:
+                edit.arrival = None  # 통과역에는 도착 시각이 없다
             self._keep(leg, station, edit)
 
-    def _rename_station(self):
-        found = self._station()
-        if found:
-            leg, station, edit = found
-            name = simpledialog.askstring("역 이름", "새 이름", initialvalue=edit.new_name or station.name, parent=self)
-            if name is not None:
-                name = " ".join(name.replace(",", " ").replace(";", " ").split())
-                edit.new_name = "" if name == station.name else name
-                self._keep(leg, station, edit)
+    @staticmethod
+    def _form_values(shown):
+        """역의 내용을 고치는 칸에 적는 글로"""
+        return {"name": shown.name, "stop": f"{shown.stop:.10g}", "calls": "정차" if shown.calls else "통과",
+                "doors": _door_name(shown.doors), "arrival": "" if shown.arrival is None else time_text(shown.arrival),
+                "departure": "" if shown.departure is None else time_text(shown.departure), "stay": f"{shown.stay:g}"}
 
-    def _move_stop(self):
-        found = self._station()
+    def _fill_form(self):
+        found, values = self._station(), {}
         if found:
-            leg, station, edit = found
-            stop = simpledialog.askfloat("정차 측점", f"{leg.sketch.title} 의 측점", parent=self,
-                                         initialvalue=station.stop if edit.stop is None else edit.stop)
-            if stop is not None:
-                edit.stop = None if stop == station.stop else stop
-                self._keep(leg, station, edit)
+            index = self.project.legs.index(found[0])
+            values = self._form_values(self.project.edited_station(index, found[1], self.paths[index]))
+        for name, field in self.fields.items():
+            if isinstance(field, ttk.Combobox):
+                field.set(values.get(name, ""))
+            else:
+                field.delete(0, "end")
+                field.insert(0, values.get(name, ""))
+
+    def _apply_form(self):
+        found = self._station()
+        if self.busy or found is None:
+            return
+        leg, station, _ = found
+        index = self.project.legs.index(leg)
+        plain = self.project.plain_station(index, station, self.paths[index])
+        before = self._form_values(plain)
+        shown = self._form_values(self.project.edited_station(index, station, self.paths[index]))
+        # 원래와 다른 칸만 남긴다
+        now = {name: " ".join(field.get().split()) for name, field in self.fields.items()}
+        changed = {name: text for name, text in now.items() if text != " ".join(before[name].split())}
+        edit, calls = StationEdit(0, station.name), now["calls"] == "정차"
+        try:
+            edit.new_name = " ".join(changed.get("name", "").replace(",", " ").replace(";", " ").split())
+            if changed.get("stop"):
+                try:
+                    edit.stop = float(changed["stop"])
+                except ValueError:
+                    raise JoinError(f"정차 측점을 숫자로 적으세요: {changed['stop']!r}") from None
+                low, high = sorted(self.project.span(index))
+                if not low <= edit.stop <= high:
+                    raise JoinError(f"정차 측점은 달리는 구간 {low:g}~{high:g} 안이어야 합니다.")
+            edit.calls = calls if "calls" in changed else None
+            edit.doors = DOORS.get(changed.get("doors"))
+            for name in ("arrival", "departure"):
+                if name in changed:
+                    setattr(edit, name, read_time(changed[name]) if changed[name] else NO_TIME)
+            if not calls:
+                if now["arrival"] and now["arrival"] != shown["arrival"]:
+                    raise JoinError("통과역에는 도착 시각을 적을 수 없습니다. 통과 시각은 출발 칸에 적으세요.")
+                edit.arrival = None
+            if changed.get("stay"):
+                edit.stay = read_stay(changed["stay"])
+            if calls and {"arrival", "departure"} & changed.keys() and now["arrival"] and now["departure"] and \
+                    read_time(now["departure"]) < read_time(now["arrival"]):
+                raise JoinError("출발 시각이 도착 시각보다 이릅니다. 자정을 넘기면 24:10:00 처럼 적으세요.")
+        except JoinError as error:
+            messagebox.showerror("역", str(error), parent=self)
+            return
+        self._keep(leg, station, edit)
 
     def _restore_station(self):
         found = self._station()

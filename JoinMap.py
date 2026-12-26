@@ -48,10 +48,8 @@ class JoinMap(tk.Canvas):
             for station in project.stations(index):
                 node = min(max(sketch.network.node(station.stop), a), b)
                 if not np.isnan(route[node, 0]):
-                    edit = project.legs[index].edits.get(station.name)
-                    calls = station.calls if edit is None or edit.calls is None else edit.calls
-                    name = station.name if edit is None or not edit.new_name else edit.new_name
-                    self.labels.append((*route[node], name, calls, index))
+                    shown = project.edited_station(index, station)
+                    self.labels.append((*route[node], shown.name, shown.calls, index))
             for position, rail in project.legs[index].points.items():
                 if low <= position <= high and rail in sketch.network.index:
                     x, z, _ = sketch.place(position, rail)

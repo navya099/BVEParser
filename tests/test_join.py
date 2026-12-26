@@ -10,6 +10,7 @@ import test_reroute
 from test_reroute import CURVED, parallel
 from RouteLoader import join_routes
 from Plugins.RouteCsvRw.network.rail_network import RailNetwork
+from Plugins.RouteCsvRw.network.route_join import NO_TIME, _with_time
 
 
 class Join(unittest.TestCase):
@@ -203,6 +204,29 @@ class Join(unittest.TestCase):
         self.join('a.csv;0;700;', '역;가역;;9000;', 'a.csv', fails='정차 측점')
         self.join('a.csv;0;700;', '역;가역;;;멈춤', 'a.csv', fails='3행')
         self.join('역;가역;;;정차', 'a.csv', 'a.csv', fails='루트 아래')
+
+    def test_station_times_and_doors(self):
+        self.write('a', parallel())
+        joined = self.join('a.csv;1500;0;;역방향', '역;나역;;;정차;왼쪽;08:30:00;08.3130;45', '역;가역;;;통과;;;8:35',
+                           'a.csv;0;900;', '역;가역;마역;;정차;없음;없음;24:10:05;5')
+        first, passing, last = joined.current_route.Stations
+        state = lambda s: (bool(s.OpenLeftDoors), bool(s.OpenRightDoors), s.ArrivalTime, s.DepartureTime, s.StopTime)
+        self.assertEqual(state(first), (True, False, 30600.0, 30690.0, 45.0))
+        self.assertEqual((passing.DepartureTime, passing.ArrivalTime), (30900.0, -1.0))
+        self.assertIn('.Sta 가역;P;08.3500', self.text)
+        self.assertEqual(state(last), (False, False, -1.0, 87005.0, 5.0))
+        for line, message in (('역;가역;;;;위쪽', '3행'), ('역;가역;;;;;25시', '시각'), ('역;가역;;;;;08:60', '시각'),
+                              ('역;가역;;;;;;;3', '정차 시간'), ('역;가역;;;;;09:00;08:59', '이릅니다'),
+                              ('역;가역;;;통과;;09:00', '통과역')):
+            self.join('a.csv;0;700;', line, 'a.csv', fails=message)
+
+    def test_station_time_keeps_type(self):
+        # 종착, 방향 전환, 플레이어 정차 표시는 시각을 바꾸거나 지워도 남는다
+        for value, modes, new, none in (('T:08.30', 'TCJ', 'T:09.0000', 'T'), ('=', 'TCJ', 'T:09.0000', 'T'),
+                                        ('c', 'TCJ', 'C:09.0000', 'C'), ('J:3:08.30', 'TCJ', 'J:3:09.0000', 'J:3'),
+                                        ('S:08.30', 'BS', 'S:09.0000', 'S'), ('08.3000', 'BS', '09.0000', ''),
+                                        ('', 'BS', '09.0000', '')):
+            self.assertEqual((_with_time(value, 32400.0, modes), _with_time(value, NO_TIME, modes)), (new, none), value)
 
     def test_errors(self):
         self.write('a', parallel())

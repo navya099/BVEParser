@@ -15,9 +15,10 @@ from Plugins.RouteCsvRw.network.geometry import ForwardGeometry, side
 from Plugins.RouteCsvRw.network.joint_finder import Joint, Sections, find_joints, joint_at
 from Plugins.RouteCsvRw.network.path_input import read_points
 from Plugins.RouteCsvRw.network.rail_network import PathError, PathSegment, RailNetwork
-from Plugins.RouteCsvRw.network.route_join import JoinError, Piece
+from Plugins.RouteCsvRw.network.route_join import DOORS, NO_TIME, JoinError, Piece, time_text
 
 
+_DOORS = {(True, False): 'L', (False, True): 'R', (True, True): 'B', (False, False): 'N'}
 SURE = 2.0  # 후보의 점수가 이보다 낮으면 우연히 맞았을 수 있다
 # m. 후보의 자리가 마땅치 않을 때 접속점을 옮겨 볼 거리
 _SLIDES = [d for d in range(-600, 601, 25)]
@@ -46,7 +47,10 @@ class Sketch:
                     stops.setdefault(stop.StationIndex, []).append(stop.TrackPosition)
             self.stations = [Station(str(s.Name).strip(), s.DefaultTrackPosition,
                                      max(stops.get(i, [s.DefaultTrackPosition])),
-                                     str(s.StopMode).split('.')[-1] not in ('AllPass', '1'))
+                                     str(s.StopMode).split('.')[-1] not in ('AllPass', '1'),
+                                     _DOORS[bool(s.OpenLeftDoors), bool(s.OpenRightDoors)],
+                                     *(time if time >= 0.0 else None for time in (s.ArrivalTime, s.DepartureTime)),
+                                     s.StopTime)
                              for i, s in enumerate(route.Stations)]
         finally:
             loader.close()
@@ -82,6 +86,10 @@ class Station:
     start: float
     stop: float
     calls: bool
+    doors: str = 'B'  # None 이면 결합할 때 승강장을 보고 정한다
+    arrival: float = None  # 0시부터의 초
+    departure: float = None
+    stay: float = 15.0
 
 
 @dataclass
@@ -360,6 +368,32 @@ class JoinProject:
                  if low <= (s.stop if self.reverse(index) else s.start) <= high]
         return found[::-1] if self.reverse(index) else found
 
+    def plain_station(self, index: int, station: Station, path=()) -> Station:
+        """고치지 않고 결합했을 때의 역. path: 이 노선의 path()"""
+        shown = copy.copy(station)
+        if self.reverse(index):  # 반대로 달리면 좌우가 바뀌고 시각은 옮기지 않는다
+            shown.doors = {'L': 'R', 'R': 'L'}.get(station.doors, station.doors)
+            shown.arrival = shown.departure = None
+        rail = next((rail for low, high, rail in path or () if low <= station.stop <= high), 0)
+        if rail:
+            shown.doors = None
+        return shown
+
+    def edited_station(self, index: int, station: Station, path=()) -> Station:
+        """고친 내용까지 넣은 역. 이름은 새 이름이다."""
+        shown, edit = self.plain_station(index, station, path), self.legs[index].edits.get(station.name)
+        if edit:
+            shown.name = edit.new_name or shown.name
+            for name in ('stop', 'calls', 'doors', 'arrival', 'departure', 'stay'):
+                if getattr(edit, name) is not None:
+                    setattr(shown, name, getattr(edit, name))
+            shown.arrival, shown.departure = (None if time == NO_TIME else time for time in (shown.arrival, shown.departure))
+        if not shown.calls:
+            shown.arrival = None
+        elif not shown.stay:
+            shown.stay = 15.0  # 통과역에 적힌 0초는 정차로 바꾸면 기본값이 된다
+        return shown
+
     def pieces(self) -> list[Piece]:
         if len(self.legs) < 2:
             raise JoinError('노선을 둘 이상 넣으세요.')
@@ -464,7 +498,11 @@ def write_join_file(pieces: list[Piece], path: str):
         lines.append(';'.join(fields))
         for edit in piece.stations:
             calls = {True: '정차', False: '통과', None: ''}[edit.calls]
-            lines.append(f'역;{edit.name};{edit.new_name};{_number(edit.stop)};{calls}')
+            doors = next((name for name, value in DOORS.items() if value == edit.doors), '')
+            times = ['' if time is None else '없음' if time == NO_TIME else time_text(time)
+                     for time in (edit.arrival, edit.departure)]
+            lines.append(';'.join(('역', edit.name, edit.new_name, _number(edit.stop), calls, doors, *times,
+                                   _number(edit.stay))).rstrip(';'))
     with open(path, 'w', encoding='utf-8-sig') as file:
         file.write('\n'.join(lines) + '\n')
 

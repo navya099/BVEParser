@@ -3,7 +3,7 @@
 결합 파일은 한 줄에 `루트 파일;시작 측점;끝 측점;주행 선로` 를 적는다. 측점과 레일 번호는 그 루트 기준이고,
 비워 두면 시작은 처음, 끝은 마지막, 선로는 0번이다. `;` 나 `#` 로 시작하는 줄은 주석이다.
 다섯째 칸에 `역방향` 을 적으면 그 루트를 거꾸로 달린다. 측점은 달리는 순서대로 큰 쪽을 먼저 적는다.
-`역;이름;새 이름;정차 측점;정차` 줄은 바로 위 루트의 역을 고친다. 마지막 칸은 `정차` 나 `통과` 다.
+`역;이름;새 이름;정차 측점;정차;문;도착;출발;정차 시간` 줄은 바로 위 루트의 역을 고친다. 비운 칸은 그대로 둔다.
 
 각 루트를 접속하는 선로가 0번 레일이 되도록 다시 적은 뒤 차례로 잇는다. BVE 의 레일과 구조물은 0번 레일에
 대한 간격으로 적히므로, 뒤 루트는 앞 루트가 끝나는 자리와 방향에 저절로 맞춰진다.
@@ -40,8 +40,37 @@ _RESETS = {'limit': '0', 'fog': '0;0', 'brightness': '255', 'adhesion': '100', '
 _MATCH = 0.5  # m. 접속점에서 양쪽 루트의 선로가 같은 자리에 있다고 보는 거리
 
 
+DOORS = {'왼쪽': 'L', '오른쪽': 'R', '양쪽': 'B', '없음': 'N'}
+NO_TIME = -1.0
+MIN_STAY = 5.0  # 초. OpenBVE 는 더 짧게 적어도 이만큼 선다
+_TIME = re.compile(r'(\d{1,2})[.:](\d{2})(?:[.:]?(\d{2}))?')
+
+
 class JoinError(ValueError):
     """결합 파일의 문제. 메시지는 사용자에게 그대로 보여 준다."""
+
+
+def read_time(text: str) -> float:
+    """시:분:초, 시:분 또는 BVE 의 시.분초 를 초로. 자정을 넘긴 시각은 24시부터 이어 적는다."""
+    match = _TIME.fullmatch(text.strip())
+    if not match or int(match[2]) > 59 or int(match[3] or 0) > 59:
+        raise JoinError(f'시각을 읽을 수 없습니다: {text!r}. 08:30:00 이나 08.3000 처럼 적으세요.')
+    return int(match[1]) * 3600.0 + int(match[2]) * 60.0 + int(match[3] or 0)
+
+
+def time_text(seconds: float, form='{:02d}:{:02d}:{:02d}') -> str:
+    minutes, seconds = divmod(int(seconds + 0.5), 60)
+    return form.format(*divmod(minutes, 60), seconds)
+
+
+def read_stay(text: str) -> float:
+    try:
+        stay = float(text)
+    except ValueError:
+        stay = math.nan
+    if not MIN_STAY <= stay < math.inf:
+        raise JoinError(f'정차 시간은 {MIN_STAY:g} 이상의 초로 적으세요: {text!r}')
+    return stay
 
 
 @dataclass
@@ -62,6 +91,15 @@ class StationEdit:
     new_name: str = ''
     stop: float = None  # 원본 루트의 측점
     calls: bool = None  # 정차 True, 통과 False
+    doors: str = None  # 달리는 방향으로 열리는 문. DOORS 의 값
+    arrival: float = None  # 0시부터의 초. NO_TIME 이면 지운다
+    departure: float = None
+    stay: float = None  # 정차 시간(초)
+
+    def __bool__(self):
+        """고칠 것이 있는가"""
+        return bool(self.new_name) or any(value is not None for value in (
+            self.stop, self.calls, self.doors, self.arrival, self.departure, self.stay))
 
 
 @dataclass
@@ -106,14 +144,21 @@ def read_join_file(path: str) -> list[Piece]:
 
 
 def _station_edit(values, number: int) -> StationEdit:
-    name, new_name, stop, calls = (values + [''] * 4)[:4]
+    name, new_name, stop, calls, doors, arrival, departure, stay = (values + [''] * 8)[:8]
     try:
         position = float(stop) if stop else None
     except ValueError:
         position = math.nan
-    if not name or position != position or calls not in ('', '정차', '통과'):
-        raise JoinError(f'{number}행: "역;이름;새 이름;정차 측점;정차(또는 통과)" 로 적으세요.')
-    return StationEdit(number, name, new_name.replace(',', ' '), position, {'정차': True, '통과': False}.get(calls))
+    if not name or position != position or calls not in ('', '정차', '통과') or doors not in ('', *DOORS):
+        raise JoinError(f'{number}행: "역;이름;새 이름;정차 측점;정차(또는 통과);문(왼쪽, 오른쪽, 양쪽, 없음);도착;출발;정차 시간" '
+                        '으로 적으세요.')
+    try:
+        times = [None if not text else NO_TIME if text == '없음' else read_time(text) for text in (arrival, departure)]
+        stay = read_stay(stay) if stay else None
+    except JoinError as error:
+        raise JoinError(f'{number}행: {error}') from None
+    return StationEdit(number, name, new_name.replace(',', ' '), position, {'정차': True, '통과': False}.get(calls),
+                       DOORS.get(doors), *times, stay)
 
 
 def _local(path: str, folder: str) -> str:
@@ -221,29 +266,67 @@ def _stations(commands):
     return result
 
 
+def _with_time(value: str, time: float, modes: str) -> str:
+    """.Sta 의 도착이나 출발 칸에서 시각만 바꾼다. modes: 시각 앞에 `T:` 처럼 붙을 수 있는 글자"""
+    head = value.strip().upper().replace('=', 'T')
+    jump = re.match(r'J:\s*\d+', head) if 'J' in modes else None
+    kept = jump[0] if jump else head[0] if head and head[0] in modes and head[1:2] in ('', ':') else ''
+    if time == NO_TIME:
+        return kept
+    return (kept and kept + ':') + time_text(time, '{:02d}.{:02d}{:02d}')
+
+
+def _time_in(value: str):
+    """칸에 적힌 시각. 없으면 None"""
+    match = re.search(r'\d{1,2}[.:]\d{2}(?:[.:]?\d{2})?$', value.strip())
+    return read_time(match[0]) if match else None
+
+
 def _edit_station(commands, edit: StationEdit, writer):
+    where = f'{edit.line}행: ' if edit.line else ''
     stations = _stations(commands)
     at = next((i for i, s in enumerate(stations) if s[2] == edit.name), None)
     if at is None:
         names = ', '.join(s[2] for s in stations if s[2] is not None)
-        raise JoinError(f'{edit.line}행: 이 구간에 {edit.name} 역이 없습니다. 있는 역: {names or "없음"}')
+        raise JoinError(f'{where}이 구간에 {edit.name} 역이 없습니다. 있는 역: {names or "없음"}')
     position, i, _ = stations[at]
     match = _COMMAND.fullmatch(commands[position][i])
     arguments = match[2].strip()
     if arguments.startswith('(') and arguments.endswith(')'):
         arguments = arguments[1:-1]
     values = arguments.split(';')
+    if match[1].lower() == 'station':
+        # .Station 이름;도착;출발;정지신호;장치;출발음 에는 문과 정차 시간을 적을 칸이 없다
+        name, arrival, departure, red, system, sound = (values + [''] * 6)[:6]
+        values = [name, arrival, departure, '', '', red, system, '', '', '', sound]
     values += [''] * (9 - len(values))
     if edit.new_name:
         values[0] = edit.new_name
     if edit.calls is False:
         values[1] = 'P'
-    elif edit.calls and match[1].lower() == 'sta':
+    elif edit.calls:
         if values[1].strip().upper() in ('P', 'L', 'B', 'D'):
             values[1] = ''
         if values[8].strip() == '0':
             values[8] = ''  # 통과역으로 적어 둔 정차 시간 0초 대신 기본값
-    commands[position][i] = f'.{match[1]} ' + ';'.join(values)
+    if edit.doors is not None:
+        values[4] = edit.doors
+    if edit.arrival is not None:
+        if values[1].strip().upper() in ('P', 'L'):
+            if edit.arrival != NO_TIME:
+                raise JoinError(f'{where}{edit.name}: 통과역이라 도착 시각을 적을 수 없습니다. 통과 시각은 출발 칸에 적으세요.')
+        else:
+            values[1] = _with_time(values[1], edit.arrival, 'BS')
+    if edit.departure is not None:
+        values[2] = _with_time(values[2], edit.departure, 'TCJ')
+    if edit.arrival is not None or edit.departure is not None:
+        arrival, departure = _time_in(values[1]), _time_in(values[2])
+        if arrival is not None and departure is not None and departure < arrival:
+            raise JoinError(f'{where}{edit.name}: 출발 {time_text(departure)} 이 도착 {time_text(arrival)} 보다 이릅니다. '
+                            '자정을 넘기면 24:10:00 처럼 적으세요.')
+    if edit.stay is not None:
+        values[8] = f'{edit.stay:g}'
+    commands[position][i] = '.Sta ' + ';'.join(values)
     if edit.stop is None:
         return
     network = writer.network
@@ -251,7 +334,7 @@ def _edit_station(commands, edit: StationEdit, writer):
     target = round(writer.moved(edit.stop), 3)
     following = next((s[0] for s in stations[at + 1:] if s[2] is not None), math.inf)
     if not inside or not position <= target < following:
-        raise JoinError(f'{edit.line}행: 정차 측점 {edit.stop:g} 이 {edit.name}역의 시작보다 앞이거나 구간, 다음 역을 넘어갑니다.')
+        raise JoinError(f'{where}정차 측점 {edit.stop:g} 이 {edit.name}역의 시작보다 앞이거나 구간, 다음 역을 넘어갑니다.')
     text = '.Stop 0'
     old = []
     for item in stations[at + 1:]:
